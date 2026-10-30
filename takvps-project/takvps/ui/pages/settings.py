@@ -225,4 +225,138 @@ def settings_page(ctx: AppContext) -> ft.Control:
                 "— for that, use the passphrase option above. Biometric unlock isn't available in this build.", size=12, opacity=0.7),
         ft.Switch(label="Safe mode (ask before EVERY change: file edits, renames, cron, keys, signals, deploys, …)",
                   value=s.safe_mode, on_change=set_safe),
+        ft.Divider(), h("Backup & restore (Phase 14)"),
+        ft.Text("Export the entire app state — connections, snippets, AI profiles, and settings — "
+                "as one encrypted bundle. Paste the text on a new phone and enter the same passphrase "
+                "to restore everything at once.", size=12, opacity=0.7),
+        ft.Row([
+            ft.FilledTonalButton("Export bundle…", icon=ft.Icons.ARCHIVE, on_click=lambda _: _export_bundle(ctx)),
+            ft.FilledTonalButton("Import bundle…", icon=ft.Icons.UNARCHIVE, on_click=lambda _: _import_bundle(ctx)),
+        ], spacing=8, scroll=ft.ScrollMode.AUTO),
+        ft.Text("The bundle includes decrypted secrets (passwords, private keys, API keys), but "
+                "they're re-encrypted with your passphrase before leaving the device. Use a strong "
+                "passphrase you won't forget — there's no recovery.", size=11, opacity=0.6),
     ])
+
+
+# ---- Phase 14 Part 10: encrypted export bundles ----
+
+def _export_bundle(ctx: AppContext) -> None:
+    """Collect all app state, encrypt with a user passphrase, show the blob."""
+    page = ctx.page
+
+    async def do_export(passphrase: str) -> None:
+        from services.app_bundle import collect_bundle, encrypt_bundle
+        try:
+            if not await ctx.ensure_unlocked():
+                return
+            bundle = collect_bundle(
+                connections_store=ctx.conns, snippets_store=ctx.snippets,
+                ai_profiles_store=ctx.ai_profiles, settings_store=ctx.store,
+                vault=ctx.vault)
+            blob = encrypt_bundle(bundle, passphrase)
+        except Exception as e:  # noqa: BLE001
+            toast(page, f"Export failed: {e}", error=True)
+            return
+        page.pop_dialog()
+        # Show the blob in a selectable text field + a copy button.
+        field = ft.TextField(value=blob, multiline=True, min_lines=6, max_lines=12,
+                              border_radius=8, text_size=10, font_family="monospace")
+
+        async def copy_blob(_) -> None:
+            try:
+                clip = ft.Clipboard()
+                page.services.append(clip)
+                page.update()
+                await clip.set(blob)
+                toast(page, "Bundle copied to clipboard.")
+            except Exception:  # noqa: BLE001
+                toast(page, "Couldn't access the clipboard.", error=True)
+
+        page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Export bundle"), modal=True,
+            content=ft.Container(width=420, content=ft.Column([
+                ft.Text(f"Encrypted bundle ({len(blob):,} chars). Copy this text and save it "
+                         "somewhere safe — it contains all your decrypted secrets, encrypted "
+                         "with your passphrase.", size=12, opacity=0.7),
+                field,
+            ], tight=True, scroll=ft.ScrollMode.AUTO)),
+            actions=[
+                ft.TextButton("Copy", on_click=lambda _: page.run_task(copy_blob)),
+                ft.TextButton("Close", on_click=lambda _: page.pop_dialog()),
+            ]))
+
+    _ask_passphrase(ctx, "Export bundle", do_export)
+
+
+def _import_bundle(ctx: AppContext) -> None:
+    """Paste a bundle blob, enter the passphrase, restore everything."""
+    page = ctx.page
+    blob_field = ft.TextField(hint_text="Paste the bundle text here…", multiline=True,
+                               min_lines=4, max_lines=8, border_radius=8, text_size=10,
+                               font_family="monospace")
+
+    async def do_import(passphrase: str) -> None:
+        from services.app_bundle import decrypt_bundle, bundle_meta, apply_bundle
+        blob = (blob_field.value or "").strip()
+        if not blob:
+            toast(page, "Paste the bundle text first.", error=True)
+            return
+        try:
+            if not await ctx.ensure_unlocked():
+                return
+            bundle = decrypt_bundle(blob, passphrase)
+        except ValueError as e:
+            toast(page, str(e), error=True)
+            return
+        meta = bundle_meta(bundle)
+        # Show a preview before applying.
+        if not await ctx.safe_confirm("Import bundle",
+                                       f"{meta.summary()}\n\nThis will ADD to your existing data "
+                                       "(nothing is deleted). Continue?"):
+            return
+        try:
+            counts = apply_bundle(
+                bundle,
+                connections_store=ctx.conns, snippets_store=ctx.snippets,
+                ai_profiles_store=ctx.ai_profiles, settings_store=ctx.store,
+                vault=ctx.vault)
+        except Exception as e:  # noqa: BLE001
+            toast(page, f"Import failed: {e}", error=True)
+            return
+        page.pop_dialog()
+        page.pop_dialog()     # close the passphrase dialog too
+        parts = [f"{v} {k}" for k, v in counts.items() if v]
+        toast(page, f"Imported: {' · '.join(parts)}")
+        ctx.refresh_ui()
+
+    _ask_passphrase(ctx, "Import bundle", do_import, extra_content=blob_field)
+
+
+def _ask_passphrase(ctx: AppContext, title: str, on_ok, extra_content: ft.Control = None) -> None:
+    """Show a dialog asking for a passphrase, then call on_ok(passphrase)."""
+    page = ctx.page
+    pw_field = ft.TextField(label="Passphrase", password=True, can_reveal_password=True,
+                             autofocus=True, border_radius=8, expand=True)
+    col_controls: list[ft.Control] = [pw_field]
+    if extra_content:
+        col_controls.append(extra_content)
+    col_controls.append(ft.Text("Choose a strong passphrase. There is no recovery if you forget it.",
+                                 size=11, opacity=0.6))
+
+    async def confirm(_=None) -> None:
+        pw = pw_field.value or ""
+        if len(pw) < 4:
+            toast(page, "Passphrase must be at least 4 characters.", error=True)
+            return
+        page.pop_dialog()
+        await on_ok(pw)
+
+    pw_field.on_submit = confirm
+    page.show_dialog(ft.AlertDialog(
+        title=ft.Text(title), modal=True,
+        content=ft.Container(width=380, content=ft.Column(col_controls, tight=True, spacing=8)),
+        actions=[
+            ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
+            ft.FilledButton("Continue", on_click=lambda _: page.run_task(confirm)),
+        ]))

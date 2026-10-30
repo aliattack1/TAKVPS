@@ -613,7 +613,46 @@ class ChatView:
         # tool-calling, append a collapsible block with the raw tool-call payloads.
         if m.tool_calls and getattr(self.ctl.s, "ai_show_tool_calls", False):
             parts.append(self._tool_calls_block(m))
-        return ft.Column(parts + [hint], spacing=6)
+        # Phase 14 Part 11: add a "Branch from here" button to assistant messages
+        # that have messages after them (i.e. there's something to discard).
+        msg_index = self.ctl.msgs.index(m) if m in self.ctl.msgs else -1
+        if msg_index >= 0 and self._can_branch(msg_index):
+            parts.append(ft.Row([
+                hint,
+                ft.TextButton("Branch from here", icon=ft.Icons.CALL_SPLIT, height=32,
+                               on_click=lambda _, i=msg_index: self._branch(i)),
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+        else:
+            parts.append(hint)
+        return ft.Column(parts, spacing=6)
+
+    # ---------------------------------------------------------------- Phase 14 Part 11: branching
+    def _can_branch(self, index: int) -> bool:
+        """True if branching at this index makes sense."""
+        from services.chat_branch import can_branch
+        return can_branch(self.ctl.msgs, index)
+
+    def _branch(self, index: int) -> None:
+        """Truncate the conversation to messages[0..index], discarding the rest."""
+        from services.chat_branch import branch_from, branch_summary
+        msgs = self.ctl.msgs
+        summary = branch_summary(msgs, index)
+        last_msg = msgs[index].text[:60] + "…" if len(msgs[index].text) > 60 else msgs[index].text
+
+        def do_branch() -> None:
+            try:
+                self.ctl.msgs = branch_from(msgs, index)
+                self.ctl.persist()
+                self.rebuild()
+                toast(self.page, f"Branched: {summary}")
+            except IndexError as e:
+                toast(self.page, str(e), error=True)
+
+        confirm(self.page, "Branch from here?",
+                f"This keeps everything up to and including this reply:\n\n"
+                f"\"{last_msg}\"\n\n{summary}.\n"
+                f"The discarded messages are removed from this chat.",
+                do_branch, yes_label="Branch")
 
     def _tool_calls_block(self, m: Msg) -> ft.Control:
         """Phase 14 Part 8: a collapsible block showing the raw tool-call payloads."""

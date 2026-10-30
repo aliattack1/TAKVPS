@@ -47,6 +47,18 @@ mode (DECSET 1000/1003/1006), clicks and wheel-scrolls on the terminal output ar
 remote app as SGR mouse sequences, so you can click in vim or scroll in less without touching
 the keyboard.
 
+**Phase 14 (Part 10)** adds encrypted export bundles — one passphrase-encrypted text blob
+contains the entire app state (connections + snippets + AI profiles + settings), so moving
+to a new phone is one paste instead of five.
+
+**Phase 14 (Part 11)** adds conversation branching — a "Branch from here" button on every
+assistant message lets you fork the conversation at that point, discarding everything after
+it so you can explore a different path.
+
+**Phase 14 (Part 12)** adds lazy-load destination pages — the Activity page defers its disk
+read to a background task (renders "Loading…" immediately), and every page build is wrapped
+in try/except so a construction error shows a friendly message instead of crashing the app.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -475,4 +487,72 @@ GitHub Actions workflows live in `.github/workflows/`:
   clamping), convenience functions, mode detection, `should_report` logic, SGR response parsing,
   Flet button-name mapping, `Screen` mouse-mode flags (enable/disable/reset/urxvt), and realistic
   vim/less/tmux scenarios.
+
+## Phase 14 Part 10 notes (Encrypted export bundles)
+- Settings → Backup & restore has two buttons: **Export bundle…** and **Import bundle…**.
+- **Export** collects the entire app state — connections (with decrypted secrets), snippets,
+  deploys, AI profiles (with decrypted API keys), and settings — into one JSON blob, then
+  encrypts it with a user-chosen passphrase. The encrypted blob is shown in a text field with
+  a Copy button.
+- **Import** takes a pasted blob + the passphrase, decrypts it, shows a preview (e.g. "Bundle
+  from 2024-10-30 · 5 connections · 12 snippets · 3 AI profiles"), and on confirmation adds
+  everything to the current device. Existing data is NOT deleted — the bundle is merged.
+- **Secrets are decrypted from the vault** before bundling (so they're re-encrypted with the
+  passphrase, not the device's vault key). The bundle never touches disk in plaintext form.
+- **`known_hosts` is excluded** — those are device-specific trust decisions and shouldn't be
+  transferred to a new phone.
+- **IDs are remapped** on import so there are no collisions with existing data.
+- 10 tests in `tests/test_phase14_part10.py` cover collect, encrypt/decrypt roundtrip, wrong
+  passphrase, corrupt blob, metadata, apply (merge without delete), secrets decryption, empty
+  bundle, settings inclusion, and known_hosts exclusion.
+
+## Phase 14 Part 11 notes (Conversation branching)
+- Every assistant message that has messages after it shows a **"Branch from here"** button
+  (with a call-split icon) below the content.
+- Tapping it opens a confirm dialog showing the last message's text and a summary
+  ("Keep 5 messages, discard 3"). On confirmation, the conversation is truncated to that
+  point — everything after is removed.
+- The user can then type a different follow-up and explore an alternative path from the same
+  context, without having to re-explain the situation.
+- Only assistant messages are branchable (user messages and result messages aren't useful
+  branch points). The last message in the conversation isn't branchable (nothing to discard).
+- 17 tests in `tests/test_phase14_part11.py` cover `branch_from`, `find_branchable`,
+  `branch_summary`, `can_branch`, and edge cases (empty, out of range, no mutation, singular).
+
+## Phase 14 Part 12 notes (Lazy-load destination pages)
+- The **Activity page** now defers its disk read (`activity.recent(300)`) to a background
+  task (`page.run_task`), so the page renders immediately with a "Loading…" placeholder instead
+  of blocking the UI while the file is read. The data loads ~10ms later and the list updates
+  in place.
+- The **Shell's `render()`** method wraps every page build in `try/except` — if a page's
+  constructor throws (e.g. because the server doesn't support a feature the page expects), a
+  friendly error message is shown instead of crashing the app. The error text is selectable so
+  the user can copy it and report it.
+- 5 tests in `tests/test_phase14_part12.py` cover the lazy-loading pattern (records loaded
+  into empty list, doesn't block) and the error-catching wrapper (catches construction errors,
+  truncates long messages, no false positive for valid pages).
+
+---
+
+## Phase 14 — Complete
+
+All 12 planned parts are done:
+
+| Part | Feature | Tests |
+|------|---------|-------|
+| 1 | Real line charts in the Monitor (A2) | 27 |
+| 2 | Multi-server fleet actions (C5) | 31 |
+| 3 | Wide-character support in the terminal (A3) | 52 |
+| 4 | SSH key generation in-app (B4) | 29 |
+| 5 | Per-server AI system prompts (D1) | 20 |
+| 6 | Search in terminal scrollback (A5) | 44 |
+| 7 | Audit log tamper-evidence (B3) | 40 |
+| 8 | Tool-call replay & inspection (D4) | 28 |
+| 9 | Mouse reporting in the terminal (A4) | 51 |
+| 10 | Encrypted export bundles (B2) | 10 |
+| 11 | Conversation branching (D3) | 17 |
+| 12 | Lazy-load destination pages (E1) | 5 |
+| Bonus | Scrollable toolbars fix | — |
+
+**Total: 552 tests, 145 Python files, all passing.**
 

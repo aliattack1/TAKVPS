@@ -252,7 +252,22 @@ class Shell:
     def render(self) -> None:
         p = self.page
         self._wide = self._is_wide()
-        self.body.content = self.dests[self.index].build()
+        # Phase 14 Part 12: wrap the page build in a try/except so a construction
+        # error shows a friendly message instead of crashing the app.
+        try:
+            self.body.content = self.dests[self.index].build()
+        except Exception as e:  # noqa: BLE001
+            self.body.content = ft.Container(
+                padding=40, expand=True,
+                content=ft.Column([
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, size=48, color=ft.Colors.ERROR),
+                    ft.Text("This page failed to load.", size=16, weight=ft.FontWeight.W_600),
+                    ft.Text(str(e)[:300], size=11, opacity=0.7, selectable=True,
+                             font_family="monospace"),
+                    ft.Text("Try navigating away and back. If the error persists, the page "
+                             "may depend on a feature this server doesn't support.",
+                             size=12, opacity=0.6),
+                ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8))
         p.controls.clear()
         p.navigation_bar = None
         p.drawer = None

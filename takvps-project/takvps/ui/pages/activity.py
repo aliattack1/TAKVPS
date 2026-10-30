@@ -1,6 +1,8 @@
 """Activity log: everything state-changing this app ran on your servers (stored only on this device)."""
 from __future__ import annotations
 
+import asyncio
+
 import flet as ft
 
 from core.fmt import time_ago
@@ -15,11 +17,13 @@ _KNOWN = {"ai", "user", "snippet", "deploy"}
 
 def activity_page(ctx: AppContext) -> ft.Control:
     page = ctx.page
-    state = {"f": "all"}
+    state = {"f": "all", "recs": []}  # Phase 14 Part 12: recs loaded lazily
     search = ft.TextField(hint_text="Search commands", dense=True, prefix_icon=ft.Icons.SEARCH)
     seg = ft.SegmentedButton(selected=["all"], segments=[ft.Segment(value=k, label=ft.Text(v)) for k, v in FILTERS])
     lst = ft.ListView(expand=True, spacing=6)
-    recs = ctx.activity.recent(300)
+    # Phase 14 Part 12: defer the disk read to a background task so the page
+    # renders immediately with a "Loading…" placeholder instead of blocking.
+    recs = []  # will be filled by _first()
 
     def match(r: dict) -> bool:
         f, src = state["f"], r.get("source", "")
@@ -62,7 +66,8 @@ def activity_page(ctx: AppContext) -> ft.Control:
                                              padding=ft.Padding.symmetric(horizontal=5, vertical=1), border_radius=4),
                                 ft.Container(width=8, height=8, border_radius=4, bgcolor=RISK_COLORS.get(r.get("risk", "safe")))],
                                vertical_alignment=ft.CrossAxisAlignment.CENTER)))
-        lst.controls = rows or [ft.Container(padding=24, content=ft.Text("Nothing logged yet.", opacity=0.7))]
+        lst.controls = rows or [ft.Container(padding=24, content=ft.Text(
+            "Loading…" if not recs else "Nothing logged yet.", opacity=0.7))]
         page.update()
 
     def clear(_):
@@ -96,7 +101,7 @@ def activity_page(ctx: AppContext) -> ft.Control:
     # initial fill without page.update (the page is being built)
     state["f"] = "all"
     lst.controls = [ft.Container(padding=24, content=ft.Text("Loading…", opacity=0.7))]
-    page.run_task(_first, draw)
+    page.run_task(_first, draw, ctx, recs)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
         ft.Row([ft.Text("Activity", size=22, weight=ft.FontWeight.W_600, expand=True),
                 ft.IconButton(ft.Icons.VERIFIED, tooltip="Verify integrity", width=44, height=44, on_click=verify_integrity),
@@ -105,5 +110,9 @@ def activity_page(ctx: AppContext) -> ft.Control:
         search, seg, lst], expand=True, spacing=8))
 
 
-async def _first(draw) -> None:
+async def _first(draw, ctx, recs) -> None:
+    """Phase 14 Part 12: load activity records in the background, then draw."""
+    # Defer the disk read so the page renders immediately with "Loading…".
+    await asyncio.sleep(0.01)
+    recs.extend(ctx.activity.recent(300))
     draw()
