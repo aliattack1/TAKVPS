@@ -79,7 +79,7 @@ def activity_page(ctx: AppContext) -> ft.Control:
     page.run_task(_first, draw)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
         ft.Row([ft.Text("Activity", size=22, weight=ft.FontWeight.W_600, expand=True),
-                ft.IconButton(ft.Icons.DELETE_SWEEP, tooltip="Clear log", width=44, height=44, on_click=clear)]),
+                ft.IconButton(ft.Icons.DELETE_SWEEP, tooltip="Clear log", width=44, height=44, on_click=clear)], scroll=ft.ScrollMode.AUTO),
         ft.Text("Commands this app ran on your servers (reads are not logged). Stored only on this device.", size=11, opacity=0.6),
         search, seg, lst], expand=True, spacing=8))
 

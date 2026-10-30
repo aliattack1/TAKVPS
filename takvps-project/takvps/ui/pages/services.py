@@ -34,7 +34,7 @@ class ServicesView:
             ft.Row([ft.Text("Services", size=22, weight=ft.FontWeight.W_600, expand=True),
                     ft.IconButton(ft.Icons.REFRESH, tooltip="Refresh", width=44, height=44,
                                   on_click=lambda _: self.page.run_task(self.load)),
-                    ft.FilledButton("New", icon=ft.Icons.ADD, on_click=lambda _: self.page.run_task(self.new_unit))]),
+                    ft.FilledButton("New", icon=ft.Icons.ADD, on_click=lambda _: self.page.run_task(self.new_unit))], scroll=ft.ScrollMode.AUTO),
             self.progress, self.search, self.seg, self.banner, self.list], expand=True, spacing=8))
         self.render()
 

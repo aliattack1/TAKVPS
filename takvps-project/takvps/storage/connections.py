@@ -38,6 +38,11 @@ class ConnectionProfile:
     password_enc: str = ""
     key_enc: str = ""
     passphrase_enc: str = ""
+    # Phase 14 Part 5: per-server custom instructions for the AI assistant.
+    # Free-form text the user writes (e.g. "This is production — don't restart
+    # nginx during 09:00–17:00 UTC"). Appended to the system prompt when this
+    # server is the active connection.
+    ai_context: str = ""
 
     @property
     def target(self) -> str:
@@ -209,7 +214,8 @@ class ConnectionStore:
                     name=d["name"], host=d["host"], username=d["username"],
                     port=int(d.get("port", 22)), auth=d.get("auth", "password"),
                     tags=list(d.get("tags", [])), color=d.get("color", "#3B82F6"),
-                    jump_id=idmap.get(d.get("jump_id", ""), ""), id=idmap[d["id"]])
+                    jump_id=idmap.get(d.get("jump_id", ""), ""), id=idmap[d["id"]],
+                    ai_context=d.get("ai_context", ""))
                 if d.get("password"):
                     p.password_enc = vault.encrypt(d["password"])
                 if d.get("private_key"):

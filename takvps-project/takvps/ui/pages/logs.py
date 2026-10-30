@@ -49,8 +49,8 @@ class LogsView:
         self.view = ft.ListView([self.out], expand=True, auto_scroll=True)
         self.control = ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
             ft.Text("Logs", size=22, weight=ft.FontWeight.W_600),
-            ft.Row([self.source_dd, self.n_dd]),
-            ft.Row([self.search, self.case_btn, self.re_btn]),
+            ft.Row([self.source_dd, self.n_dd], scroll=ft.ScrollMode.AUTO),
+            ft.Row([self.search, self.case_btn, self.re_btn], scroll=ft.ScrollMode.AUTO),
             ft.Row([ft.FilledButton("Load", icon=ft.Icons.REFRESH, on_click=lambda _: self.page.run_task(self.fetch)),
                     self.follow_btn, self.pause_btn,
                     ft.IconButton(ft.Icons.COPY, tooltip="Copy / export", width=44, height=44,

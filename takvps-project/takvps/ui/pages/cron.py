@@ -54,7 +54,7 @@ class CronView:
                                          on_click=lambda _: self.restore())]),
                     ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip="Refresh",
                                   on_click=lambda _: self.page.run_task(self.load)),
-                    ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: self.edit_job(None))]),
+                    ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: self.edit_job(None))], scroll=ft.ScrollMode.AUTO),
             self.seg, self.progress, self.list], expand=True, spacing=8))
         self.render()
 

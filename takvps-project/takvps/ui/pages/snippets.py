@@ -128,7 +128,7 @@ def snippets_page(ctx: AppContext) -> ft.Control:
                              on_click=lambda _: open_packs(ctx)),
             ft.PopupMenuItem(content=ft.Text("Run history"), icon=ft.Icons.HISTORY,
                              on_click=lambda _: open_history(ctx, ""))]),
-        ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: open_snippet_editor(ctx, None))])
+        ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: open_snippet_editor(ctx, None))], scroll=ft.ScrollMode.AUTO)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column(
         [top, ft.ListView(items, spacing=theme.SPACE, expand=True)], expand=True, spacing=theme.SPACE))
 

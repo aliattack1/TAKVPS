@@ -77,7 +77,7 @@ def connections_page(ctx: AppContext) -> ft.Control:
                              on_click=lambda _: open_import(ctx)),
             ft.PopupMenuItem(content=ft.Text("Export connections"), icon=ft.Icons.DOWNLOAD,
                              on_click=lambda _: page.run_task(do_export, ctx))]),
-        ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: open_editor(ctx, None))])
+        ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: open_editor(ctx, None))], scroll=ft.ScrollMode.AUTO)
     body: ft.Control = (ft.ListView([tile(p) for p in profiles], spacing=theme.SPACE, expand=True)
                         if profiles else empty_state(ft.Icons.DNS, "No servers yet",
                                                      "Tap Add to save your first server."))
@@ -109,6 +109,12 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
     tags = ft.TextField(label="Tags (comma separated)", value=", ".join(p.tags))
     color = [p.color]
     swatch_row = ft.Row(wrap=True)
+    # Phase 14 Part 5: per-server custom instructions for the AI assistant.
+    ai_note = ft.TextField(
+        label="AI instructions for this server (optional)",
+        value=getattr(p, "ai_context", "") or "",
+        multiline=True, min_lines=2, max_lines=4,
+        hint_text="e.g. 'Production blog — don't restart nginx during 09:00–17:00 UTC'")
     result = ft.Text("", size=12)
 
     def draw_swatches():
@@ -268,7 +274,8 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         prof = replace(p, name=name.value.strip(), host=host.value.strip(), port=prt,
                        username=user.value.strip(), auth=next(iter(auth.selected)),
                        tags=[t.strip() for t in tags.value.split(",") if t.strip()],
-                       color=color[0], jump_id=jump.value or "")
+                       color=color[0], jump_id=jump.value or "",
+                       ai_context=(ai_note.value or "").strip())
         sec = Secrets(password=password.value or None,
                       private_key=(key.value.strip() + "\n") if key.value.strip() else None,
                       passphrase=passphrase.value or None)
@@ -312,7 +319,14 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         title=ft.Text("Edit server" if existing else "Add server"), scrollable=True,
         content=ft.Container(width=340, content=ft.Column(
             [name, host, ft.Row([user, port]), auth, pw_box, key_box, jump, tags,
-             ft.Text("Color", size=12, opacity=0.7), swatch_row, result],
+             ft.Text("Color", size=12, opacity=0.7), swatch_row,
+             ft.Divider(height=1),
+             ft.Text("AI instructions", size=12, opacity=0.7),
+             ai_note,
+             ft.Text("Added to the AI assistant's system prompt when this server is active. "
+                     "Use it for hard constraints the model should never violate.",
+                     size=11, opacity=0.6),
+             result],
             tight=True, spacing=theme.SPACE)),
         actions=[ft.TextButton("Test", on_click=test),
                  ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),

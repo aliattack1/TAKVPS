@@ -72,7 +72,7 @@ class DatabasesView:
         self.body = ft.Column(spacing=8)
         self.control = ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
             ft.Row([ft.Text("Databases", size=22, weight=ft.FontWeight.W_600, expand=True),
-                    ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip="Refresh", on_click=lambda _: self.page.run_task(self.refresh))]),
+                    ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip="Refresh", on_click=lambda _: self.page.run_task(self.refresh))], scroll=ft.ScrollMode.AUTO),
             ft.Row([self.engine_dd, ft.FilledTonalButton("Connection…", icon=ft.Icons.KEY, on_click=lambda _: self.open_auth())]),
             self.seg, self.progress, self.body])
         self.render()
@@ -414,7 +414,7 @@ class DatabasesView:
             hint = "Redis command, e.g. GET mykey" if self.engine == "redis" else "SQL (read-only queries run straight away; changes ask first)"
             self.sql.label = hint
             self.body.controls = [self.sql, ft.Row([ft.FilledButton("Run", icon=ft.Icons.PLAY_ARROW, on_click=lambda _: self.page.run_task(self.run_query)),
-                                                    ft.Text(f"on {self.db}" if self.db else "", size=11, opacity=0.7)]),
+                                                    ft.Text(f"on {self.db}" if self.db else "", size=11, opacity=0.7)], scroll=ft.ScrollMode.AUTO),
                                   result_grid(self.result) if self.result else ft.Text("Results appear here.", opacity=0.6)]
         else:
             self.body.controls = self._dumps_ui()

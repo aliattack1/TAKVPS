@@ -21,6 +21,14 @@ Korean text and emoji. Combining marks attach to the previous glyph at zero widt
 connection editor creates an ed25519 (or RSA) key pair in OpenSSH format, fills the private-key
 field, and offers to install the public key on the connected server's `authorized_keys`.
 
+**Phase 14 (Part 5)** adds per-server AI system prompts — each connection profile gains an
+"AI instructions" field whose text is prepended to the assistant's system prompt when that server
+is active, so you can write hard constraints like "Production — don't restart nginx during
+09:00–17:00 UTC" that the model must follow.
+
+**Phase 14 (scrollable toolbars fix)** makes every page's topbar / action-bar scroll
+horizontally on narrow phones so buttons stay reachable instead of overflowing off-screen.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -309,4 +317,36 @@ GitHub Actions workflows live in `.github/workflows/`:
   public-key parseability through the existing validator, default-comment building, public-key
   normalisation, install-command building, already-installed detection, and a full end-to-end
   generate → validate → install-command → detect roundtrip.
+
+## Phase 14 Part 5 notes (Per-server AI system prompts)
+- The connection editor gains an **"AI instructions"** textarea (under the color swatch). Text
+  written there is prepended to the AI assistant's system prompt when that server is the active
+  connection, wrapped in a `Notes about this server (follow these strictly):` block so the model
+  treats it as a hard constraint rather than context.
+- Use it for things like: "This server runs the production API — never run `systemctl restart`
+  without asking first" or "The database on this box is the primary; don't run destructive SQL".
+- The note is stored in the connection profile (`ai_context` field), encrypted at rest like the
+  rest of the profile, and survives export/import, duplicate, and app restarts. Old profiles
+  saved before Phase 14 Part 5 load with an empty `ai_context` (backward compatible).
+- The note appears **before** the mode line (`suggest` / `ask` / `agent`) in the system prompt,
+  so the model sees it as a top-level constraint. It appears **after** the base prompt (which
+  describes the app and how to format bash blocks).
+- The "What will be sent?" preview (chat panel → ⋮ → What will be sent?) now includes the
+  per-server note in the `[system]` section, so you can verify exactly what the model sees.
+- Empty notes (or whitespace-only) are skipped — no extra tokens consumed.
+- 20 tests in `tests/test_phase14_part5.py` cover `build_system(server_note=...)`, the
+  `ConnectionProfile.ai_context` field, storage round-trip (save/load/duplicate/old-format),
+  the `_server_note()` helper, and a full end-to-end profile→build_system flow.
+
+## Phase 14 scrollable toolbars fix
+- Every page topbar (`ft.Row([ft.Text(title, expand=True), ...buttons...])`) now has
+  `scroll=ft.ScrollMode.AUTO`, so when the buttons don't fit on a narrow phone screen the row
+  scrolls horizontally instead of pushing buttons off-screen where they can't be tapped.
+- Pages updated: shell `_topbar`, connections, fleet, docker, nginx, cron, firewall, processes,
+  network, users, databases, services, activity, snippets, envedit, logs, and the chat panel's
+  header + profile/mode row.
+- A new `toolbar()` helper in `ui/components/common.py` wraps a scrollable Row; pages that
+  already used `scroll=ft.ScrollMode.AUTO` (Files, terminal, editor, chat chips) are unchanged.
+- The bottom NavigationBar (4 slots + "More") and the NavigationDrawer (opened by "More") are
+  already scrollable by Flet's built-in handling — no change needed there.
 

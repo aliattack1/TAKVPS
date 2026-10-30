@@ -1,4 +1,4 @@
-"""Reusable widgets: toast, confirm dialog, connection banner, empty state."""
+"""Reusable widgets: toast, confirm dialog, connection banner, empty state, toolbar."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +12,35 @@ from ..theme import MIN_TAP, RADIUS, SPACE
 def toast(page: ft.Page, text: str, error: bool = False) -> None:
     page.show_dialog(ft.SnackBar(
         ft.Text(text), bgcolor=ft.Colors.ERROR_CONTAINER if error else None))
+
+
+def toolbar(*controls: ft.Control, expand_title: bool = True) -> ft.Row:
+    """A horizontally-scrollable row for page topbars and action bars.
+
+    Phase 14 fix: on narrow phones, action-button rows used to overflow off-screen
+    because `ft.Row` doesn't scroll or wrap by default. Wrapping them in this
+    helper makes the row scroll horizontally when there isn't room, so every
+    button stays reachable. The title (first control) takes `expand=True` so it
+    fills available width and pushes the buttons to the right, matching the
+    existing visual layout — but the row scrolls when the buttons don't fit.
+    """
+    items = list(controls)
+    if items and expand_title:
+        # Mark the first control as expanding so it fills available width.
+        # We re-create it as the same type with expand=True if it's a Text;
+        # otherwise we wrap it in a Container with expand=True.
+        first = items[0]
+        if isinstance(first, ft.Text):
+            first.expand = True
+        else:
+            items[0] = ft.Container(content=first, expand=True)
+    return ft.Row(items, scroll=ft.ScrollMode.AUTO, spacing=0)
+
+
+def scrollbar_row(*controls: ft.Control) -> ft.Row:
+    """Like `toolbar()` but doesn't expand the first control — useful for pure
+    action-button rows (no title) that should just left-align and scroll."""
+    return ft.Row(list(controls), scroll=ft.ScrollMode.AUTO, spacing=0)
 
 
 def confirm(page: ft.Page, title: str, body: str, on_yes: Callable[[], Awaitable | None],

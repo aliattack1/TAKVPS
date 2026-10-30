@@ -27,7 +27,7 @@ class FirewallView:
         self.control = ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
             ft.Row([ft.Text("Firewall", size=22, weight=ft.FontWeight.W_600, expand=True),
                     ft.IconButton(ft.Icons.REFRESH, tooltip="Refresh", width=44, height=44,
-                                  on_click=lambda _: self.page.run_task(self.load))]),
+                                  on_click=lambda _: self.page.run_task(self.load))], scroll=ft.ScrollMode.AUTO),
             self.progress, self.list], expand=True, spacing=8))
         self.render()
 

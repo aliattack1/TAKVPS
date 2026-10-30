@@ -33,9 +33,9 @@ class EnvView:
         self.control = ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
             ft.Text("Environment editor", size=22, weight=ft.FontWeight.W_600),
             ft.Row([self.path, ft.IconButton(ft.Icons.REFRESH, tooltip="Load", width=44, height=44,
-                                             on_click=lambda _: self.page.run_task(self.load))]),
+                                             on_click=lambda _: self.page.run_task(self.load))], scroll=ft.ScrollMode.AUTO),
             self.reveal,
-            ft.Row([ft.FilledTonalButton("Add variable", icon=ft.Icons.ADD, on_click=lambda _: self.edit(None)), self.save_btn], spacing=8),
+            ft.Row([ft.FilledTonalButton("Add variable", icon=ft.Icons.ADD, on_click=lambda _: self.edit(None)), self.save_btn], scroll=ft.ScrollMode.AUTO, spacing=8),
             self.list,
             ft.Text("Values are masked by default, never shown in logs or the activity log, and never sent to the AI.",
                     size=11, opacity=0.6)])

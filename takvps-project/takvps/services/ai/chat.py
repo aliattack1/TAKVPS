@@ -169,6 +169,16 @@ _MODE = {
 _MODE["agent"] = _MODE["ask"]
 
 
-def build_system(mode: str, context: str) -> str:
-    out = _BASE + _MODE.get(mode, _MODE["suggest"])
+def build_system(mode: str, context: str, server_note: str = "") -> str:
+    """Build the system prompt for the AI assistant.
+
+    Phase 14 Part 5: `server_note` is the per-server custom instructions from
+    the connection profile (e.g. "This is production — don't restart nginx
+    during 09:00–17:00 UTC"). When present, it's prepended to the rest of the
+    system prompt so the model treats it as a hard constraint.
+    """
+    out = _BASE
+    if server_note.strip():
+        out += "Notes about this server (follow these strictly):\n" + server_note.strip() + "\n"
+    out += _MODE.get(mode, _MODE["suggest"])
     return out + ("\n\nServer context:\n" + context if context else "")

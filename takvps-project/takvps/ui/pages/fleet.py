@@ -141,7 +141,7 @@ class FleetView:
                                   width=44, height=44,
                                   on_click=lambda _: self.open_run_dialog()),
                     ft.IconButton(ft.Icons.REFRESH, tooltip="Check all", width=44, height=44,
-                                  on_click=lambda _: self.page.run_task(self.refresh))]),
+                                  on_click=lambda _: self.page.run_task(self.refresh))], scroll=ft.ScrollMode.AUTO),
             ft.Text("A quick read-only check of every saved server. CPU is load average ÷ cores. "
                     "Use ▶ to run a command or snippet across all of them at once.",
                     size=11, opacity=0.6),

@@ -31,7 +31,7 @@ class UsersView:
         self.control = ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
             ft.Row([ft.Text("Users & keys", size=22, weight=ft.FontWeight.W_600, expand=True),
                     ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip="Refresh",
-                                  on_click=lambda _: self.page.run_task(self.load))]),
+                                  on_click=lambda _: self.page.run_task(self.load))], scroll=ft.ScrollMode.AUTO),
             self.seg, self.progress, self.list], expand=True, spacing=8))
         self.render()
 

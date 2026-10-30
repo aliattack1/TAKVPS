@@ -103,10 +103,17 @@ class ChatController:
         tail = self.ctx.terminal.tail(opts.term_lines) if opts.term_lines and self.ctx.terminal else ""
         return build_context(opts, facts, tail, services)
 
+    def _server_note(self) -> str:
+        """Phase 14 Part 5: per-server custom instructions from the active
+        connection profile. Empty when no server is connected or the user
+        hasn't written a note for this server."""
+        a = self.ctx.active
+        return getattr(a, "ai_context", "") if a else ""
+
     async def preview(self) -> tuple[str, int]:
         """What would be sent (redacted) and how many secrets were masked."""
         ctxt, n1 = redact(await self.context_text())
-        system = build_system(self.mode, ctxt)
+        system = build_system(self.mode, ctxt, self._server_note())
         api = to_api_messages(self.msgs, lambda t: t)
         total = n1
         shown = []
@@ -232,7 +239,7 @@ class ChatController:
             toast(self.page, str(e), error=True)
             return None
         ctxt, _ = redact(await self.context_text())
-        system = build_system(self.mode, ctxt)
+        system = build_system(self.mode, ctxt, self._server_note())
         api = to_api_messages(self.msgs, lambda t: redact(t)[0])
         if not api:
             return None
@@ -292,7 +299,7 @@ class ChatController:
             toast(self.page, str(e), error=True)
             return None, []
         ctxt, _ = redact(await self.context_text())
-        system = build_system(self.mode, ctxt)
+        system = build_system(self.mode, ctxt, self._server_note())
         api = to_api_messages(self.msgs, lambda t: redact(t)[0])
         if not api:
             return None, []
@@ -459,8 +466,8 @@ class ChatView:
         chips = ft.Row([ft.TextButton(label, on_click=lambda _, p=prompt: self.page.run_task(ctl.quick, p))
                         for label, prompt in QUICK], scroll=ft.ScrollMode.AUTO, spacing=0)
         self.control = ft.Column([
-            ft.Row(head, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            ft.Row([self.profile_dd, self.mode_dd], spacing=8),
+            ft.Row(head, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Row([self.profile_dd, self.mode_dd], scroll=ft.ScrollMode.AUTO, spacing=8),
             self.privacy, self.list, chips, self.usage,
             ft.Row([self.input, self.send_btn], vertical_alignment=ft.CrossAxisAlignment.END)],
             expand=True, spacing=6)

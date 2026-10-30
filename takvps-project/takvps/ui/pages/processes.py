@@ -32,7 +32,7 @@ class ProcessesView:
         self.control = ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
             ft.Row([ft.Text("Processes", size=22, weight=ft.FontWeight.W_600, expand=True),
                     ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip="Refresh",
-                                  on_click=lambda _: self.page.run_task(self.load))]),
+                                  on_click=lambda _: self.page.run_task(self.load))], scroll=ft.ScrollMode.AUTO),
             self.search, self.seg, self.auto_sw, self.list], expand=True, spacing=8))
         ctx.page_hooks["processes"] = lambda key: self._stop_auto() if key != "processes" else None
         self.render()

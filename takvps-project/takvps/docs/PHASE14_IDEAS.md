@@ -4,7 +4,9 @@
 > Part 2 (C5 — multi-server fleet actions) ✅ done.
 > Part 3 (A3 — wide-character support in the terminal) ✅ done.
 > Part 4 (B4 — SSH key generation in-app) ✅ done.
-> The remaining items below are candidates for Part 5+.
+> Part 5 (D1 — per-server AI system prompts) ✅ done.
+> Bonus fix: scrollable toolbars on every page topbar (narrow-phone usability).
+> The remaining items below are candidates for Part 6+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -116,11 +118,16 @@ approval-gated like single-server runs.
 
 ## D. AI assistant improvements
 
-### D1. Per-server AI system prompts
-Right now the system prompt is generic. Add an optional per-server "context" field (saved in
-the connection profile) so the AI knows things like "this server runs the production blog,
-don't restart nginx during 9–5 UTC".
+### D1. Per-server AI system prompts ✅ DONE (Part 5)
+Right now the system prompt is generic. Added an optional per-server "AI instructions" field
+(saved in the connection profile as `ai_context`) so the AI knows things like "this server runs
+the production blog, don't restart nginx during 9–5 UTC". The note is prepended to the system
+prompt in a `Notes about this server (follow these strictly):` block so the model treats it as a
+hard constraint.
 **Effort:** small. **Impact:** reduces false-positive dangerous suggestions.
+**Implementation:** `ConnectionProfile.ai_context` field, `build_system(server_note=...)` in
+`services/ai/chat.py`, "AI instructions" textarea in `ui/pages/connections.py`, 20 tests in
+`tests/test_phase14_part5.py`.
 
 ### D2. Local-model-first routing
 Phase 7 supports local Ollama / LM Studio / vLLM. Add a "prefer local model" setting that
@@ -210,15 +217,16 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Parts 1–4 are all done** (line charts, fleet actions, wide-char, SSH keygen). For Part 5,
-the next-best candidates by impact-to-effort ratio are:
+**Parts 1–5 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
+prompts), plus the scrollable-toolbars fix. For Part 6, the next-best candidates are:
 
-1. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
-   prompt builder; reduces false-positive dangerous suggestions for production servers.
-2. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
+1. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
    rows in the scrollback. Small effort, big value for long-running commands.
-3. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
+2. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
    admin can't quietly edit the log. Small effort, important for compliance users.
+3. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
+   that renders the structured tool-call payloads inline (collapsed by default), so curious
+   users can see exactly what the model sent.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.
