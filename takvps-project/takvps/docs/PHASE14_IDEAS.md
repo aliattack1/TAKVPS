@@ -1,5 +1,9 @@
 # Phase 14 — Ideas & Candidate Features
 
+> **Progress:** Part 1 (A2 — real line charts in the Monitor) ✅ done.
+> Part 2 (C5 — multi-server fleet actions) ✅ done.
+> The remaining items below are candidates for Part 3+.
+
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
 CI. Here are the candidate directions for Phase 14, ranked by user impact and grouped by
@@ -14,11 +18,12 @@ Phase 13.4 only handles dropped files. Walking a dropped folder tree on desktop 
 `page.on_drop` to expose folder paths (or falling back to a manual recursive upload flow).
 **Effort:** small. **Impact:** completes the file-transfer story.
 
-### A2. Real line charts in the Monitor
+### A2. Real line charts in the Monitor ✅ DONE (Part 1)
 Phase 3 used a custom bar sparkline because Flet's chart controls weren't confirmed to ship
 in 1.0. Now that Flet 1.0.5 is the baseline (see `requirements.txt`), try `flet.charts.LineChart`
 for CPU/RAM/disk history. The bar sparkline stays as a fallback if the chart module is missing.
 **Effort:** small. **Impact:** big visual upgrade for the most-used page.
+**Implementation:** `services/charts.py`, `ui/components/gauge.LineChartSpark`, toggle in Settings → Monitoring.
 
 ### A3. Wide-character support in the terminal
 Phase 6 noted CJK and emoji misalign. The emulator in `services/terminal.py` counts every
@@ -93,11 +98,12 @@ generate keys, configure peers, show connection status, start/stop the interface
 client-only — just edits `/etc/wireguard/wg0.conf` over SSH.
 **Effort:** large. **Impact:** high for self-hosters.
 
-### C5. Multi-server fleet actions
+### C5. Multi-server fleet actions ✅ DONE (Part 2)
 Phase 11b's "All servers" page is read-only. Extend it to run a snippet across N servers in
 parallel, with a live per-server progress view and a "stop all" button. Risk-classified and
 approval-gated like single-server runs.
 **Effort:** medium. **Impact:** big for users with many small VPSes.
+**Implementation:** `services/fleet_runner.py`, `storage/fleet_history.py`, `ui/pages/fleet.py` (▶ button + live dialog), 31 tests in `tests/test_phase14_part2.py`.
 
 ---
 
@@ -195,13 +201,18 @@ the demo, or stub it with fake data.
 
 ---
 
-## Recommendation for the next phase
+## Recommendation for the next part
 
-If you only do **two** things in Phase 14, do:
+**Part 1 (A2 — line charts)** and **Part 2 (C5 — fleet actions)** are both done — those were
+my top two recommendations. For Part 3, the next-best candidates by impact-to-effort ratio are:
 
-1. **A2 (real line charts in Monitor)** — biggest visual win, small effort, no new deps.
-2. **C5 (multi-server fleet actions)** — turns the app from a single-server tool into a fleet
-   manager, which is the differentiator vs Termius / JuiceSSH.
+1. **A3 — Wide-character support in the terminal** (CJK + emoji alignment). Tiny effort, helps
+   every non-English user; pure-Python `unicodedata.east_asian_width` lookup, no new deps.
+2. **B4 — SSH key generation in-app**. Smooths onboarding; uses the existing
+   `cryptography` package (already a dep) for ed25519 keygen, then the Phase 11a
+   `authorized_keys` flow to install the public key.
+3. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
+   prompt builder; reduces false-positive dangerous suggestions for production servers.
 
-Both are well-scoped, build on existing infrastructure, and don't introduce new platform
-dependencies. Together they'd take Phase 14 from "polish" to "must-have".
+All three are well-scoped, build on existing infrastructure, and don't introduce new platform
+dependencies.

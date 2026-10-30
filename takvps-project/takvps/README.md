@@ -9,6 +9,10 @@ native AI tool-calling, long-press on terminal rows to ask the AI, and a smart a
 curves, with automatic fallback to the bar sparkline when the `flet-charts` package isn't
 installed or when the user toggles it off in Settings → Monitoring.
 
+**Phase 14 (Part 2)** turns the All-servers page from a read-only probe into a fleet
+runner: tap ▶ on the Fleet page to run a one-off command or a saved snippet across every
+saved server in parallel, with a live per-server progress dialog and a Stop-all button.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -225,4 +229,27 @@ GitHub Actions workflows live in `.github/workflows/`:
 - 27 new tests in `tests/test_phase14.py` cover the pure chart helpers (`build_series`, `nice_y_max`,
   `pick_color`, `pick_stroke_width`, `last_value_str`, `should_use_line_charts`) and the fallback path of
   `LineChartSpark`.
+
+## Phase 14 Part 2 notes (Multi-server fleet actions)
+- The All-servers page gains a **▶ Run on fleet…** button. Tap it to open a picker with two paths:
+  - **One-off command:** type `uptime` (or any single-line command), toggle `sudo`, hit "Run on all servers".
+  - **Saved snippet:** pick from the global-scope snippets (variables are asked once and applied to every server).
+- **One approval gate covers the whole fleet.** Dangerous commands still need typed confirmation
+  (`RUN ALL`); destructive / writes ask for a regular confirm. Safe commands run with no prompt.
+- **Bounded concurrency** (default 4) so a host with many saved servers doesn't exhaust file descriptors.
+  Each server gets a per-run timeout (90 s default); a hung server is marked ERROR, not a stall.
+- **Live dialog** shows one row per server with state icon (queued / connecting / running / done / failed /
+  error / skipped / cancelled), the last line of stdout (or stderr / error), and a live summary line
+  ("2 done · 1 running · 2 pending"). The dialog refreshes ~5×/s.
+- **Stop-all** cancels every in-flight task and marks queued ones as CANCELLED. Already-finished rows keep
+  their final state.
+- **Unreachable servers are reported, not silently skipped.** Unknown host keys, missing passwords, and
+  network timeouts all surface as ERROR with a clear one-line message — so you know which server needs a
+  manual connect from the Servers page first.
+- **Persistence:** every fleet run is appended to `fleet_history.jsonl` (one line per server, capped at
+  2000 lines). The existing Activity page already shows fleet-run rows because each server is also logged
+  via `ctx.activity.add(... source="fleet" ...)`.
+- **Pure runner** in `services/fleet_runner.py` (no Flet, no asyncssh) is fully tested with 31 tests in
+  `tests/test_phase14_part2.py` covering success / fail / error / timeout / skip / cancel / preflight /
+  gate / concurrency cap / risk classification / ordering / history file IO.
 
