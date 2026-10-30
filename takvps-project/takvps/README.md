@@ -38,6 +38,10 @@ and emoji text.
 SHA-256 chained hash, so editing a single line (to cover your tracks) breaks the chain and is
 detected by the new "Verify integrity" button on the Activity page.
 
+**Phase 14 (Part 8)** adds tool-call inspection — a "Show raw tool calls" toggle in Settings
+renders the structured tool-call payloads (function name, args, result) as a collapsible block
+on assistant messages that used native tool-calling, so you can see exactly what the model sent.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -409,4 +413,35 @@ GitHub Actions workflows live in `.github/workflows/`:
   is fully tested with 40 tests in `tests/test_phase14_part7.py` covering canonical JSON
   serialization, hash computation, chain building, verification (intact / tampered / deleted /
   inserted / old / mixed / corrupt / trimmed), summary helpers, and `ActivityLog` integration.
+
+## Phase 14 Part 8 notes (Tool-call inspection)
+- The `Msg` dataclass gains a `tool_calls` field — a list of dicts with `id`, `name`, `args`,
+  and (after the command runs) `result_text` + `result_exit`. Stored as plain dicts so it
+  survives JSON serialization in `ChatStore`.
+- When native tool-calling (Phase 13.6) is active and the model emits tool calls, the
+  `ChatController` attaches them to the assistant message. After each tool runs, the result is
+  appended to the corresponding entry — so the full request→result cycle is captured.
+- A new **"Show raw tool calls"** toggle in Settings → AI assistant (default OFF, since it's a
+  debugging aid). When ON, assistant messages that used tool-calling show a collapsible
+  `ExpansionTile` block with a monospace rendering of every tool call:
+  ```
+  run_shell  [call_abc123]
+    command: df -h
+    sudo: false
+    → exit 0
+    output:
+      Filesystem  Size  Used  Avail  Use%
+      /dev/sda1   20G   8G    12G    40%
+  ```
+- **Long values are truncated** for readability: commands > 200 chars, results > 500 chars or
+  20 lines. Bool args render as `true`/`false` (not Python's `True`/`False`). Dict/list args
+  render as compact JSON.
+- **Backward compatible:** old saved messages (pre-Phase-14-Part-8) load with an empty
+  `tool_calls` list. The structured-fallback (bash-block) path doesn't populate the field.
+- Pure helper `services/tool_inspect.py` (no Flet, no asyncssh) is fully tested with 28 tests
+  in `tests/test_phase14_part8.py` covering `format_tool_call` (basic, with/without result,
+  long command/result truncation, missing id/args, bool formatting, dict args, declined result),
+  `format_tool_calls` (empty, single, multiple-separated), count/has/summary helpers, the
+  `Msg.tool_calls` field (default, set/get, to_dict/from_dict roundtrip, old-format load), and
+  realistic end-to-end request→result cycles.
 

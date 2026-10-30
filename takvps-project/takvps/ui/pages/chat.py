@@ -162,7 +162,12 @@ class ChatController:
                     break
                 # Native tool-calling path: if the model emitted tool calls, run them.
                 if calls:
-                    for call in calls:
+                    # Phase 14 Part 8: the assistant message `m` already has the
+                    # tool_calls attached (from _reply_with_tools). We'll update
+                    # each entry with its result after running, so the UI's
+                    # "Show raw tool calls" toggle can display the full request→result.
+                    assistant_msg = self.msgs[-1] if self.msgs and self.msgs[-1].tool_calls else None
+                    for idx, call in enumerate(calls):
                         steps += 1
                         if steps > self.s.ai_step_limit:
                             self._note(f"Stopped: reached the {self.s.ai_step_limit}-step limit.")
@@ -170,17 +175,30 @@ class ChatController:
                         ok, msg = validate_command_safety(call.args.get("command", ""))
                         if not ok:
                             self._add(Msg("result", msg, cmd="(invalid tool call)", exit=-1, ai=True))
+                            if assistant_msg and idx < len(assistant_msg.tool_calls):
+                                assistant_msg.tool_calls[idx]["result_text"] = msg
+                                assistant_msg.tool_calls[idx]["result_exit"] = -1
                             continue
                         cmd, sudo = extract_command(call)
                         if not cmd:
                             continue
                         self._note(f"Step {steps}/{self.s.ai_step_limit}: {cmd.splitlines()[0][:80]}")
                         if not await self.gate(cmd, auto_safe=self.mode == "agent"):
-                            self._add(Msg("result", "The user declined to run this command.",
-                                          cmd=cmd, exit=None, ai=True))
+                            declined = "The user declined to run this command."
+                            self._add(Msg("result", declined, cmd=cmd, exit=None, ai=True))
+                            if assistant_msg and idx < len(assistant_msg.tool_calls):
+                                assistant_msg.tool_calls[idx]["result_text"] = declined
+                                assistant_msg.tool_calls[idx]["result_exit"] = None
                             break
                         result = await self.execute(cmd, ai=True)
                         self._add(result)
+                        # Phase 14 Part 8: attach the result to the tool_call entry
+                        # so the UI can show the full request→result cycle.
+                        if assistant_msg and idx < len(assistant_msg.tool_calls):
+                            assistant_msg.tool_calls[idx]["result_text"] = result.text
+                            assistant_msg.tool_calls[idx]["result_exit"] = result.exit
+                        if self.view:
+                            self.view.refresh_msg(assistant_msg)
                         # Feed the tool result back into the message stream so the
                         # model can continue the conversation.
                         tool_msg = tool_result_message(self.profile().kind, call,
@@ -344,6 +362,14 @@ class ChatController:
                 self.view.remove(m)
             toast(self.page, "The model returned an empty reply.", error=True)
             return None, []
+        # Phase 14 Part 8: store the structured tool calls on the Msg so the
+        # UI's "Show raw tool calls" toggle can render them. We convert the
+        # ToolCall dataclass instances to plain dicts for JSON serialization.
+        if calls:
+            m.tool_calls = [
+                {"id": c.id, "name": c.name, "args": c.args}
+                for c in calls
+            ]
         if self.view:
             self.view.refresh_msg(m)
         self.persist()
@@ -583,7 +609,31 @@ class ChatView:
                          ft.Markdown(b.content, selectable=True, extension_set=ft.MarkdownExtensionSet.GITHUB_WEB))
         if not parts:
             parts.append(ft.ProgressRing(width=18, height=18, stroke_width=2))
+        # Phase 14 Part 8: if the setting is on and this message used native
+        # tool-calling, append a collapsible block with the raw tool-call payloads.
+        if m.tool_calls and getattr(self.ctl.s, "ai_show_tool_calls", False):
+            parts.append(self._tool_calls_block(m))
         return ft.Column(parts + [hint], spacing=6)
+
+    def _tool_calls_block(self, m: Msg) -> ft.Control:
+        """Phase 14 Part 8: a collapsible block showing the raw tool-call payloads."""
+        from services.tool_inspect import format_tool_calls, summary
+        formatted = format_tool_calls(m.tool_calls)
+        badge = summary(m)
+        return ft.ExpansionTile(
+            title=ft.Row([
+                ft.Icon(ft.Icons.CODE, size=16, opacity=0.7),
+                ft.Text(f"Tool calls · {badge}", size=12, weight=ft.FontWeight.W_600, opacity=0.8),
+            ], spacing=6),
+            controls=[
+                ft.Container(
+                    padding=ft.Padding.all(8),
+                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    border_radius=theme.RADIUS,
+                    content=ft.Text(formatted, font_family="monospace", size=10,
+                                     selectable=True, no_wrap=False))
+            ],
+            initially_expanded=False)
 
     def _result(self, m: Msg) -> ft.Control:
         lines = m.text.splitlines()

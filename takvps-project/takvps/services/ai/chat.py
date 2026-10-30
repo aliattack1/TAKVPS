@@ -20,13 +20,19 @@ class Msg:
     exit: Optional[int] = None
     ai: bool = False                # command was AI-initiated
     ts: float = field(default_factory=time.time)
+    # Phase 14 Part 8: when the assistant used native tool-calling (Phase 13.6),
+    # this holds the structured tool calls so the UI can render them for inspection.
+    # Each entry is a dict with keys: id, name, args (dict), and optionally result_text + result_exit.
+    # Stored as a list of dicts (not ToolCall dataclasses) so it survives JSON serialization
+    # in ChatStore. Empty for user messages and the structured-fallback (bash-block) path.
+    tool_calls: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Msg":
-        keys = {"role", "text", "cmd", "exit", "ai", "ts"}
+        keys = {"role", "text", "cmd", "exit", "ai", "ts", "tool_calls"}
         return cls(**{k: v for k, v in d.items() if k in keys})
 
 

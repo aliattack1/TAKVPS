@@ -7,8 +7,9 @@
 > Part 5 (D1 — per-server AI system prompts) ✅ done.
 > Part 6 (A5 — search in terminal scrollback) ✅ done.
 > Part 7 (B3 — audit log tamper-evidence) ✅ done.
+> Part 8 (D4 — tool-call replay & inspection) ✅ done.
 > Bonus fix: scrollable toolbars on every page topbar (narrow-phone usability).
-> The remaining items below are candidates for Part 8+.
+> The remaining items below are candidates for Part 9+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -151,11 +152,16 @@ forks the conversation at that point, so you can explore two fixes without losin
 thread.
 **Effort:** medium. **Impact:** nice for debugging sessions.
 
-### D4. Tool-call replay & inspection
+### D4. Tool-call replay & inspection ✅ DONE (Part 8)
 Phase 13.6's native tool-calling hides the structured tool_call/tool_result payloads from the
-user. Add a "Show raw tool calls" toggle in the chat settings that renders the structured
-payloads inline (collapsed by default), so curious users can see exactly what the model sent.
+user. Added a "Show raw tool calls" toggle in Settings → AI assistant that renders the structured
+payloads inline as a collapsible `ExpansionTile` block on assistant messages that used
+tool-calling. Shows function name, call id, args (with bool/dict formatting), result exit code,
+and the output (truncated for readability). Off by default — only enable for debugging.
 **Effort:** small. **Impact:** transparency for power users.
+**Implementation:** `Msg.tool_calls` field in `services/ai/chat.py`, `services/tool_inspect.py`
+(pure formatter), "Show raw tool calls" toggle in Settings, collapsible block in
+`ui/pages/chat.py`, 28 tests in `tests/test_phase14_part8.py`.
 
 ---
 
@@ -227,18 +233,18 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Parts 1–7 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
-prompts, terminal search, audit-log tamper-evidence), plus the scrollable-toolbars fix. For
-Part 8, the next-best candidates are:
+**Parts 1–8 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
+prompts, terminal search, audit-log tamper-evidence, tool-call inspection), plus the
+scrollable-toolbars fix. For Part 9, the next-best candidates are:
 
-1. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
-   that renders the structured tool-call payloads inline (collapsed by default), so curious
-   users can see exactly what the model sent. Small effort, transparency for power users.
-2. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
+1. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
    which matters for desktop use. Medium effort.
-3. **B2 — Encrypted export bundles**. Export the entire app state (servers, snippets, AI
+2. **B2 — Encrypted export bundles**. Export the entire app state (servers, snippets, AI
    profiles, transfer history, recycle bin metadata) as one encrypted bundle, so moving to a
    new phone is one paste instead of five. Medium effort, big for users with many servers.
+3. **D3 — Conversation branching**. A "branch from here" button on any assistant message that
+   forks the conversation at that point, so you can explore two fixes without losing the original
+   thread. Medium effort.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.

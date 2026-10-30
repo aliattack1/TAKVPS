@@ -61,6 +61,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
         s.ai_native_tools = bool(e.control.value)
         store.save()
 
+    def set_ai_show_tool_calls(e):
+        s.ai_show_tool_calls = bool(e.control.value)
+        store.save()
+
     def set_term_font(e):
         s.terminal_font_size = int(e.control.value)
         store.save()
@@ -185,6 +189,11 @@ def settings_page(ctx: AppContext) -> ft.Control:
         ft.TextField(label="Agent step limit", value=str(s.ai_step_limit), width=160,
                      keyboard_type=ft.KeyboardType.NUMBER, on_change=set_ai_steps),
         ft.Switch(label="Native tool-calling (Phase 13)", value=s.ai_native_tools, on_change=set_ai_native_tools),
+        ft.Switch(label="Show raw tool calls (Phase 14)", value=s.ai_show_tool_calls, on_change=set_ai_show_tool_calls),
+        ft.Text("When on, assistant messages that used native tool-calling show a collapsible "
+                "block with the exact tool-call payloads (function name, args, and the result), "
+                "so you can inspect what the model sent. Off by default — only enable for debugging.",
+                size=12, opacity=0.7),
         ft.Text("When on (default), the assistant uses the provider's native function-calling "
                 "protocol (OpenAI / Anthropic / Gemini) instead of parsing bash blocks from the "
                 "model's text. Falls back automatically for providers or models that don't support it.",

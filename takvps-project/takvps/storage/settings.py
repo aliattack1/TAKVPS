@@ -36,6 +36,7 @@ class Settings:
     ai_default_mode: str = "suggest"
     ai_step_limit: int = 8
     ai_native_tools: bool = True    # Phase 13.6: use native tool-calling when the provider supports it
+    ai_show_tool_calls: bool = False  # Phase 14 Part 8: show raw tool-call payloads in the chat
     ai_context: dict = field(default_factory=lambda: {
         "os": True, "shell": True, "cwd": True, "pkg": True, "term": 0, "services": False})
     env_targets: dict = field(default_factory=dict)       # .env path -> service/container to restart
