@@ -135,7 +135,122 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         except Exception:  # noqa: BLE001
             toast(page, "Could not read that file. Paste the key text instead.", error=True)
 
-    key_box = ft.Column([key, ft.TextButton("Import key file", icon=ft.Icons.FILE_OPEN, on_click=import_key),
+    # Phase 14 Part 4: in-app SSH key generation. Generates an ed25519 key pair
+    # (the modern default) and fills the private-key field; the public key is
+    # shown in a dialog so the user can install it on the server.
+    def generate_key(_=None):
+        from services.sshkeygen import (DEFAULT_ALG, DEFAULT_RSA_BITS, SUPPORTED_ALGS,
+                                         default_comment, generate_keypair)
+        alg_dd = ft.Dropdown(label="Algorithm", value=DEFAULT_ALG, expand=True,
+                            options=[ft.DropdownOption(key=a, text=a) for a in SUPPORTED_ALGS])
+        comment_field = ft.TextField(label="Comment (optional)",
+                                       value=default_comment(p.username, p.host),
+                                       dense=True, expand=True)
+        result_text = ft.Text("", size=11, selectable=True)
+
+        def do_generate(_=None):
+            from services.sshkeygen import generate_keypair
+            alg = alg_dd.value or DEFAULT_ALG
+            comment = (comment_field.value or "").strip()
+            try:
+                gen = generate_keypair(algorithm=alg, comment=comment)
+            except (ValueError, ImportError) as e:
+                result_text.value = f"✗ {e}"
+                result_text.color = ft.Colors.ERROR
+                page.update()
+                return
+            # Fill the private-key field with the generated key.
+            key.value = gen.private_key
+            # Show the public key + fingerprint so the user can install it.
+            result_text.value = (
+                f"✓ Generated {gen.algorithm} key.\n"
+                f"Fingerprint: {gen.fingerprint}\n\n"
+                f"Public key (add this to ~/.ssh/authorized_keys on the server):\n"
+                f"{gen.public_key}"
+            )
+            result_text.color = ft.Colors.GREEN
+            page.update()
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Generate SSH key pair"), modal=True,
+            content=ft.Container(width=420, content=ft.Column([
+                ft.Text("Generates a new key pair in OpenSSH format. The private key "
+                         "will fill the connection editor's key field; the public key "
+                         "below must be installed on the server before you can connect.",
+                         size=12, opacity=0.7),
+                ft.Row([alg_dd, comment_field], spacing=8),
+                ft.FilledTonalButton("Generate", icon=ft.Icons.KEY, on_click=do_generate),
+                result_text,
+            ], scroll=ft.ScrollMode.AUTO, tight=True)),
+            actions=[
+                ft.TextButton("Install on server…", on_click=lambda _: _install_generated_key(page, ctx, result_text)),
+                ft.TextButton("Done", on_click=lambda _: page.pop_dialog()),
+            ])
+        page.show_dialog(dlg)
+
+    def _install_generated_key(page, ctx, result_text):
+        """Parse the public key from the result_text and install it on the server
+        via the existing authorized_keys flow. Only available when connected."""
+        from services.sshkeygen import public_key_for_authorized_keys
+        # Extract the public key line from the result text.
+        lines = (result_text.value or "").splitlines()
+        pub_line = ""
+        for ln in lines:
+            if ln.startswith("ssh-"):
+                pub_line = ln.strip()
+                break
+        if not pub_line:
+            toast(page, "Generate a key first.", error=True)
+            return
+        if ctx.ssh.status.value != "connected":
+            toast(page, "Connect to a server first, then use this to install the key.",
+                  error=True)
+            return
+        page.run_task(_install_key_on_server, ctx, pub_line)
+
+    async def _install_key_on_server(ctx, pub_key_line):
+        """Install the public key on the currently-connected server's user account."""
+        from services.sshkeygen import install_command, is_already_installed
+        from services.users import validate_new_key, parse_authorized_keys
+        from core.errors import TakError
+        # Read the current authorized_keys for the logged-in user.
+        home = ctx.ssh.home
+        auth_file = f"{home.rstrip('/')}/.ssh/authorized_keys"
+        try:
+            r = await ctx.ssh.run(f"cat {auth_file} 2>/dev/null || true", timeout=10)
+            existing_text = r.stdout
+        except TakError as e:
+            toast(ctx.page, e.message, error=True)
+            return
+        # Check it's not already installed.
+        if is_already_installed(existing_text, pub_key_line):
+            toast(ctx.page, "That key is already authorized on this server.")
+            return
+        # Validate the key format.
+        parsed, err = validate_new_key(pub_key_line, parse_authorized_keys(existing_text))
+        if err:
+            toast(ctx.page, err, error=True)
+            return
+        # Confirm before writing.
+        if not await ctx.safe_confirm("Install public key",
+                                       f"Append this key to {auth_file}?\n\n{pub_key_line}"):
+            return
+        # Install: mkdir + append.
+        mkdir_cmd, append_cmd = install_command(home, pub_key_line)
+        try:
+            await ctx.ssh.run(mkdir_cmd, timeout=10)
+            await ctx.ssh.run(append_cmd, timeout=10)
+        except TakError as e:
+            toast(ctx.page, e.message, error=True)
+            return
+        ctx.log_action(f"install authorized_keys for {home}", 0, "action")
+        toast(ctx.page, f"✓ Public key installed. You can now connect with the new key.")
+
+    key_box = ft.Column([key,
+                         ft.Row([
+                             ft.TextButton("Import key file", icon=ft.Icons.FILE_OPEN, on_click=import_key),
+                             ft.TextButton("Generate new…", icon=ft.Icons.KEY, on_click=generate_key),
+                         ], spacing=8),
                          passphrase], visible=p.auth == "key")
     auth = ft.SegmentedButton(
         selected=[p.auth],

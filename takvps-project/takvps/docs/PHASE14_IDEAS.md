@@ -3,7 +3,8 @@
 > **Progress:** Part 1 (A2 — real line charts in the Monitor) ✅ done.
 > Part 2 (C5 — multi-server fleet actions) ✅ done.
 > Part 3 (A3 — wide-character support in the terminal) ✅ done.
-> The remaining items below are candidates for Part 4+.
+> Part 4 (B4 — SSH key generation in-app) ✅ done.
+> The remaining items below are candidates for Part 5+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -68,12 +69,14 @@ The activity log (`activity.jsonl`) is append-only but not tamper-evident. Add a
 (like a tiny blockchain) so a server admin can't quietly edit the log to cover their tracks.
 **Effort:** small. **Impact:** important for compliance-oriented users.
 
-### B4. SSH key generation in-app
-Right now you have to generate SSH keys outside the app and paste them. Add a "Generate new
-key pair" button in the connection editor that runs `ssh-keygen` locally (or pure-Python
-ed25519 via `cryptography`) and offers to install the public key on the server via the
-existing `authorized_keys` flow (Phase 11a).
+### B4. SSH key generation in-app ✅ DONE (Part 4)
+Right now you have to generate SSH keys outside the app and paste them. Added a "Generate new…"
+button in the connection editor that runs `asyncssh.generate_private_key('ssh-ed25519')` (already
+a dep), fills the private-key field, and offers to install the public key on the connected server
+via the existing Phase 11a `authorized_keys` flow. RSA 4096 is available as a fallback.
 **Effort:** medium. **Impact:** smooth onboarding for new users.
+**Implementation:** `services/sshkeygen.py`, "Generate new…" button in `ui/pages/connections.py`,
+"Install on server…" flow via `authorized_keys`, 29 tests in `tests/test_phase14_part4.py`.
 
 ---
 
@@ -207,16 +210,15 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Part 1 (A2 — line charts)**, **Part 2 (C5 — fleet actions)**, and **Part 3 (A3 — wide-char)**
-are all done. For Part 4, the next-best candidates by impact-to-effort ratio are:
+**Parts 1–4 are all done** (line charts, fleet actions, wide-char, SSH keygen). For Part 5,
+the next-best candidates by impact-to-effort ratio are:
 
-1. **B4 — SSH key generation in-app**. Smooths onboarding; uses the existing
-   `cryptography` package (already a dep) for ed25519 keygen, then the Phase 11a
-   `authorized_keys` flow to install the public key.
-2. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
+1. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
    prompt builder; reduces false-positive dangerous suggestions for production servers.
-3. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
+2. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
    rows in the scrollback. Small effort, big value for long-running commands.
+3. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
+   admin can't quietly edit the log. Small effort, important for compliance users.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.

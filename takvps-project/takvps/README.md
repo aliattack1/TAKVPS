@@ -17,6 +17,10 @@ saved server in parallel, with a live per-server progress dialog and a Stop-all 
 emulator, so `vim`, `nano`, `less` and `htop` render correctly with Chinese / Japanese /
 Korean text and emoji. Combining marks attach to the previous glyph at zero width.
 
+**Phase 14 (Part 4)** adds in-app SSH key generation — a "Generate new…" button in the
+connection editor creates an ed25519 (or RSA) key pair in OpenSSH format, fills the private-key
+field, and offers to install the public key on the connected server's `authorized_keys`.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -279,4 +283,30 @@ GitHub Actions workflows live in `.github/workflows/`:
   `tests/test_phase14_part3.py` covering width classification, combining marks, the `WIDE_CONT`
   sentinel, `string_width`, lru_cache behavior, and every emulator code path (put, backspace, wrap,
   erase, resize, row_spans, text, overwrite, ANSI colors with CJK, realistic vim/htop status lines).
+
+## Phase 14 Part 4 notes (SSH key generation in-app)
+- The connection editor gains a **"Generate new…"** button next to the existing "Import key file"
+  button (visible when auth = SSH key). It opens a dialog where you pick the algorithm
+  (ssh-ed25519 default, ssh-rsa optional) and an optional comment, then tap "Generate".
+- **ed25519 is the default** — modern, tiny (~400-byte private key), fast, and supported by every
+  OpenSSH 6.5+ server (released 2014). RSA 4096 is available as a fallback for very old servers.
+- **The private key fills the connection editor's key field** automatically — from there it goes
+  into the encrypted vault (same Fernet encryption as passwords) when you save the profile.
+  The private key never leaves the device.
+- **The public key is shown in the dialog** with its SHA256 fingerprint, so you can copy it
+  manually if the server isn't connected yet.
+- **"Install on server…" button** in the dialog: when you're connected to a server, it reads the
+  logged-in user's `~/.ssh/authorized_keys`, checks the key isn't already installed, validates the
+  format through the existing Phase 11a `validate_new_key` helper, confirms with you, then
+  `mkdir -p ~/.ssh && chmod 700` + heredoc-append + `chmod 600`. The install is logged in the
+  Activity page as an "action" entry.
+- **Already-installed detection compares by blob** (not by the full line), so a different comment
+  on the same key is still recognized as already installed — no duplicate entries.
+- **No new dependencies**: uses `asyncssh.generate_private_key` (already in `requirements.txt`)
+  for the actual keygen. The pure helper in `services/sshkeygen.py` wraps it with input validation,
+  OpenSSH-format serialization, install-command building, and already-installed detection.
+- 29 tests in `tests/test_phase14_part4.py` cover key generation (ed25519 + RSA), uniqueness,
+  public-key parseability through the existing validator, default-comment building, public-key
+  normalisation, install-command building, already-installed detection, and a full end-to-end
+  generate → validate → install-command → detect roundtrip.
 
