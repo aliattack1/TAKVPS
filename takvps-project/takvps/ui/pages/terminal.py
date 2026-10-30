@@ -3,6 +3,13 @@
 Input model (first try): a one-line TextField holds an invisible sentinel character. Whatever the
 user types is diffed against the sentinel and sent straight to the PTY (so passwords, vim, etc.
 work); deleting the sentinel sends Backspace. A toolbar provides Esc/Tab/Ctrl/arrows/symbols.
+
+Phase 13 additions:
+- Persistent sessions: if `tmux` is on the server, new terminals attach to a named tmux session
+  so they survive SSH drops. A "Sessions" button lists/creates/attaches/kills them.
+- Long-press on any output row → "Send to AI" with that row + a few lines of surrounding context.
+- Smart auto-scroll: the output list follows new output only while you're already at the bottom.
+  Scrolling up to read older output no longer gets yanked back when new data arrives.
 """
 from __future__ import annotations
 
@@ -14,6 +21,7 @@ import flet as ft
 from core.errors import TakError
 from services.terminal import (BOLD, ITAL, REV, UNDER, Screen, TerminalSession, color_hex, ctrl_char,
                                key_sequence)
+from services import tmux as tmux_svc
 from .. import theme
 from ..components.common import toast
 from ..context import AppContext
@@ -21,6 +29,9 @@ from ..context import AppContext
 BG, FG = "#0b0f14", "#d6dde6"
 SENTINEL = "\u200b"
 MAX_SCROLLBACK_CONTROLS = 600
+# Auto-scroll tolerance: if the user is within this many px of the bottom, we treat them as
+# "at the bottom" and keep following. Beyond that, we leave their scroll position alone.
+SCROLL_BOTTOM_TOLERANCE_PX = 60
 
 
 def _span(text: str, style: tuple) -> ft.TextSpan:
@@ -43,6 +54,10 @@ class TerminalController:
         self.view: Optional["TerminalView"] = None
         self.ctrl_armed = False
         self._clip = None
+        # Phase 13.1: persistent sessions via tmux on the server.
+        self.tmux_installed: Optional[bool] = None    # None = unknown (probed lazily)
+        self.tmux_sessions: list[tmux_svc.TmuxSession] = []
+        self.last_session_name: str = ""               # the name we last used, for "Reattach"
 
     # ---------------------------------------------------------------- sessions
     @property
@@ -60,18 +75,37 @@ class TerminalController:
     def build(self) -> ft.Control:
         self.view = TerminalView(self)
         self.page.run_task(self.ensure_session)
+        # Probe tmux once on first build of the terminal page.
+        self.page.run_task(self.refresh_tmux)
         return self.view.control
 
     async def ensure_session(self) -> None:
         if not self.sessions and self.ctx.ssh.status.value == "connected":
             await self.new_session()
 
-    async def new_session(self) -> None:
+    async def new_session(self, tmux_name: Optional[str] = None) -> None:
+        """Open a new PTY. If `tmux_name` is given and tmux is installed, attach to that
+        named session (creating it if needed) so the session persists across SSH drops."""
         if self.ctx.ssh.status.value != "connected":
             toast(self.page, "Not connected.", error=True)
             return
+        # Lazy-probe tmux the first time someone asks for a persistent session.
+        if tmux_name and self.tmux_installed is None:
+            await self.refresh_tmux()
+        command: Optional[str] = None
+        if tmux_name:
+            if not self.tmux_installed:
+                toast(self.page, "tmux isn't installed on this server — opening a normal shell.", error=False)
+            else:
+                try:
+                    command = tmux_svc.new_or_attach_command(tmux_name)
+                    self.last_session_name = tmux_name
+                except ValueError:
+                    toast(self.page, "That session name has invalid characters.", error=True)
+                    return
         cols, rows = self.size()
-        sess = TerminalSession(self.ctx.ssh, self.page.run_task, cols, rows, self._on_update)
+        sess = TerminalSession(self.ctx.ssh, self.page.run_task, cols, rows, self._on_update,
+                               command=command)
         try:
             await sess.start()
         except TakError as e:
@@ -80,11 +114,62 @@ class TerminalController:
         except Exception:  # noqa: BLE001
             toast(self.page, "Could not start a shell on the server.", error=True)
             return
+        # Make the tab name reflect the tmux session if we attached to one.
+        if tmux_name:
+            sess.name = f"⏵ {tmux_name}"
         self.sessions.append(sess)
         self.active = len(self.sessions) - 1
         if self.view:
             self.view.attach()
             self.page.update()
+
+    # ---- Phase 13.1: tmux session management ----
+    async def refresh_tmux(self) -> None:
+        """Probe tmux presence and refresh the list of running tmux sessions."""
+        if self.ctx.ssh.status.value != "connected":
+            self.tmux_installed = None
+            self.tmux_sessions = []
+            return
+        try:
+            r = await self.ctx.ssh.run("command -v tmux", timeout=8)
+            self.tmux_installed = tmux_svc.is_installed(r)
+        except TakError:
+            self.tmux_installed = False
+        if not self.tmux_installed:
+            self.tmux_sessions = []
+            return
+        try:
+            r = await self.ctx.ssh.run(tmux_svc.list_command(), timeout=8)
+            self.tmux_sessions = tmux_svc.parse_sessions(r.stdout)
+        except TakError:
+            self.tmux_sessions = []
+
+    async def open_sessions_dialog(self) -> None:
+        """Show the 'Persistent sessions' dialog: list / create / attach / kill."""
+        if self.ctx.ssh.status.value != "connected":
+            toast(self.page, "Not connected.", error=True)
+            return
+        await self.refresh_tmux()
+        if self.tmux_installed is False:
+            toast(self.page, "tmux isn't installed on this server. Install it (`apt install tmux` etc.) "
+                  "to enable persistent sessions.", error=True)
+            return
+        view = self.view
+        if view is None:
+            return
+        view.show_sessions_dialog()
+
+    async def kill_tmux_session(self, name: str) -> None:
+        try:
+            cmd = tmux_svc.kill_session_command(name)
+            await self.ctx.ssh.run(cmd, timeout=10)
+            toast(self.page, f"Killed tmux session '{name}'.")
+        except (TakError, ValueError) as e:
+            toast(self.page, getattr(e, "message", str(e)), error=True)
+            return
+        await self.refresh_tmux()
+        if self.view:
+            self.view.refresh_sessions_dialog()
 
     def close_session(self, i: int) -> None:
         self.sessions.pop(i).close()
@@ -226,10 +311,16 @@ class TerminalView:
         self._rows: list[ft.Text] = []
         self._scroll_ctrls: list[ft.Control] = []
         self._alt = False
+        # Phase 13.8: smart auto-scroll. We track whether the user is currently at
+        # the bottom of the output list. If they scrolled up to read older output,
+        # we don't yank them back when new data arrives.
+        self._at_bottom = True
 
         self.tabs = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=4)
         self.screen_col = ft.Column(spacing=0)
-        self.out = ft.ListView(expand=True, spacing=0, auto_scroll=True)
+        # auto_scroll is OFF now; we scroll manually in render() only when _at_bottom.
+        self.out = ft.ListView(expand=True, spacing=0, auto_scroll=False,
+                               on_scroll=self._on_scroll)
         self.title = ft.Text("", size=11, opacity=0.7, no_wrap=True)
         self.ctrl_btn = ft.TextButton("Ctrl", height=44, on_click=lambda _: ctl.toggle_ctrl())
         self.input = self._make_input()
@@ -238,6 +329,44 @@ class TerminalView:
             ft.Container(self.out, bgcolor=BG, expand=True, padding=6, border_radius=8),
             self.title, self._keys(), self.input], expand=True, spacing=4)
         self.attach()
+
+    # ---------------------------------------------------------------- scroll tracking
+    def _on_scroll(self, e) -> None:
+        """Track whether the user is at the bottom of the output list.
+
+        Flet fires on_scroll with `event_name` in {'scroll', 'end'}.
+        We use `p` (scroll offset as a fraction of the total) and a small tolerance
+        to decide. When the user scrolls back to the bottom, we resume auto-scrolling.
+        """
+        try:
+            offset = float(getattr(e, "offset", 0) or 0)
+            max_extent = float(getattr(e, "max_scroll_extent", 0) or 0)
+        except (TypeError, ValueError):
+            return
+        if max_extent <= 0:
+            # No scrollable content (everything fits in the viewport).
+            self._at_bottom = True
+            return
+        # The exact pixel value where "at bottom" begins. We tolerate a few px
+        # so the user doesn't have to be pixel-perfect.
+        threshold = max(0.0, max_extent - SCROLL_BOTTOM_TOLERANCE_PX)
+        self._at_bottom = offset >= threshold
+
+    def _maybe_scroll_to_bottom(self) -> None:
+        """Called from render() after new output is added. Only scrolls if the user
+        was already at the bottom, so reading old output isn't interrupted."""
+        if not self._at_bottom:
+            return
+        # Flet's ListView doesn't expose scroll_to in 1.0 yet (auto_scroll=True is the
+        # only built-in way), so we toggle auto_scroll off→on briefly to force a jump
+        # to the bottom. Cheap and works on every Flet version.
+        try:
+            self.out.auto_scroll = True
+            self.page.update()
+            # Switch back off so the next manual scroll doesn't get yanked.
+            self.out.auto_scroll = False
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------------------------------------------------------- build
     def _make_input(self) -> ft.TextField:
@@ -271,6 +400,8 @@ class TerminalView:
                               on_click=lambda _: self.page.run_task(ctl.copy_output)),
                 ft.IconButton(ft.Icons.SMART_TOY, tooltip="Ask AI about this output", width=44, height=44,
                               on_click=lambda _: ctl.ask_ai_about_output()),
+                ft.IconButton(ft.Icons.HUB, tooltip="Persistent sessions (tmux)", width=44, height=44,
+                              on_click=lambda _: self.page.run_task(ctl.open_sessions_dialog)),
                 ft.IconButton(ft.Icons.CLEAR_ALL, tooltip="Clear", width=44, height=44,
                               on_click=lambda _: ctl.clear()),
                 ft.IconButton(ft.Icons.TEXT_DECREASE, tooltip="Smaller", width=44, height=44,
@@ -279,6 +410,62 @@ class TerminalView:
                               on_click=lambda _: ctl.change_font(+1))]
         return ft.Column([ft.Row(row1, scroll=ft.ScrollMode.AUTO, spacing=0),
                           ft.Row(row2, scroll=ft.ScrollMode.AUTO, spacing=0)], spacing=0)
+
+    # ---------------------------------------------------------------- persistent sessions
+    def show_sessions_dialog(self) -> None:
+        """Render the tmux sessions dialog (list / create / attach / kill)."""
+        ctl = self.ctl
+        sessions = list(ctl.tmux_sessions)
+        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+        if not sessions:
+            col.controls.append(ft.Text("No persistent sessions on this server yet.",
+                                         size=13, opacity=0.7))
+        for s in sessions:
+            attached = " (attached)" if s.attached else ""
+            col.controls.append(ft.Row([
+                ft.Icon(ft.Icons.TERMINAL, size=20),
+                ft.Column([
+                    ft.Text(f"{s.name}{attached}", weight=ft.FontWeight.W_600, no_wrap=True),
+                    ft.Text(f"{s.windows} window(s) · {s.created}", size=11, opacity=0.7, no_wrap=True),
+                ], spacing=2, expand=True),
+                ft.IconButton(ft.Icons.PLAY_ARROW, tooltip="Attach in new tab", width=44, height=44,
+                              on_click=lambda _, n=s.name: self.page.run_task(ctl.new_session, n)),
+                ft.IconButton(ft.Icons.DELETE, tooltip="Kill session", width=44, height=44,
+                              on_click=lambda _, n=s.name: self.page.run_task(ctl.kill_tmux_session, n)),
+            ], spacing=4))
+        name_field = ft.TextField(hint_text="Session name (letters, digits, _, -)",
+                                   dense=True, expand=True, border_radius=8)
+
+        def create_new(_=None) -> None:
+            n = (name_field.value or "").strip()
+            if not n:
+                toast(self.page, "Pick a session name first.", error=True)
+                return
+            self.page.pop_dialog()
+            self.page.run_task(ctl.new_session, n)
+
+        name_field.on_submit = create_new
+        col.controls.append(ft.Divider(height=1))
+        col.controls.append(ft.Text("Start a new persistent session:", size=12, opacity=0.7))
+        col.controls.append(ft.Row([name_field,
+                                    ft.IconButton(ft.Icons.ADD, tooltip="Create + attach", width=44, height=44,
+                                                  on_click=create_new)], spacing=4))
+        col.controls.append(ft.Text("Tip: detach inside the session with Ctrl-B then D; "
+                                     "the session keeps running on the server.", size=11, opacity=0.6))
+        dlg = ft.AlertDialog(
+            title=ft.Text("Persistent sessions (tmux)"), modal=True,
+            content=ft.Container(width=420, height=400, content=col),
+            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
+        self.page.show_dialog(dlg)
+
+    def refresh_sessions_dialog(self) -> None:
+        """Rebuild the dialog after a session is killed or attached."""
+        # Close the current dialog (if any) and reopen with fresh data.
+        try:
+            self.page.pop_dialog()
+        except Exception:  # noqa: BLE001
+            pass
+        self.show_sessions_dialog()
 
     def refresh_ctrl(self) -> None:
         self.ctrl_btn.content = "Ctrl ●" if self.ctl.ctrl_armed else "Ctrl"
@@ -351,8 +538,60 @@ class TerminalView:
         self.render(update=False)
 
     def _scroll_text(self, row: list) -> ft.Control:
-        return ft.Text(spans=[_span(t, st) for t, st in Screen.spans_of_row(row)],
+        text = ft.Text(spans=[_span(t, st) for t, st in Screen.spans_of_row(row)],
                        size=self.ctl.s.terminal_font_size, font_family="monospace", color=FG, no_wrap=True)
+        # Phase 13.7: long-press on any scrollback row opens a context menu with
+        # "Send to AI" (sends this row + a few surrounding lines to the chat).
+        # on_long_press is supported on ft.Container in Flet 1.0+.
+        row_text = "".join(ch for ch, _ in row).rstrip()
+        return ft.Container(
+            content=text, on_long_press=lambda _, t=row_text: self._on_row_long_press(t),
+            ink=False)
+
+    def _on_row_long_press(self, row_text: str) -> None:
+        """Phase 13.7: long-press → 'Send to AI' context menu."""
+        if not row_text:
+            return
+        # Build a small context: the pressed row + the 5 lines around it (3 before, 1 after).
+        s = self.ctl.session
+        if s is None:
+            return
+        all_lines = s.screen.text().splitlines()
+        try:
+            idx = all_lines.index(row_text) if row_text in all_lines else -1
+        except ValueError:
+            idx = -1
+        if idx >= 0:
+            lo, hi = max(0, idx - 3), min(len(all_lines), idx + 2)
+            ctx_lines = all_lines[lo:hi]
+            # Mark the pressed line so the AI knows which one the user cares about.
+            marked = ["▶ " + ln if ln == row_text else ln for ln in ctx_lines]
+            payload = "\n".join(marked)
+        else:
+            payload = "▶ " + row_text
+        prompt = ("The user long-pressed this line in the terminal and wants you to explain it "
+                  "and suggest what to do next:\n\n```\n" + payload + "\n```")
+
+        def _send(_) -> None:
+            self.page.pop_dialog()
+            self.ctl.ctx.open_chat(prompt)
+
+        def _copy(_) -> None:
+            self.page.pop_dialog()
+            self.page.run_task(self.ctl.copy_text, row_text)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Send to AI?", modal=True),
+            content=ft.Container(width=400, content=ft.Column([
+                ft.Text("Line you pressed:", size=11, opacity=0.7),
+                ft.Text(row_text[:200], selectable=True, no_wrap=False, font_family="monospace", size=12),
+            ], tight=True)),
+            actions=[
+                ft.TextButton("Copy line", on_click=_copy),
+                ft.TextButton("Send to AI", on_click=_send),
+                ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
+            ])
+        self.page.show_dialog(dlg)
 
     def _layout(self) -> None:
         self.out.controls = ([self.screen_col] if self._alt
@@ -402,3 +641,7 @@ class TerminalView:
         self.title.value = (scr.title or "") + ("" if s.alive else "   — session closed, tap + for a new one")
         if update:
             self.page.update()
+            # Phase 13.8: only follow new output if the user was already at the bottom.
+            # _maybe_scroll_to_bottom is a no-op when _at_bottom is False.
+            if new > 0 or relayout:
+                self._maybe_scroll_to_bottom()

@@ -6,7 +6,12 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-DEFAULT_NAV = ["overview", "monitor", "files", "editor", "terminal"]
+DEFAULT_NAV = ["overview", "monitor", "files", "tools", "terminal", "editor"]
+# Phase 13 fix: 'tools' is the hub for every manager (Docker, Nginx, Cron, ...).
+# Without it in the bottom bar, the only way to reach the hub on a phone was the
+# search palette — that was the bug. Migration in ui/shell.py adds it to existing
+# installations at index 3 (4th slot) so the bottom bar shows overview/monitor/
+# files/tools + More.
 
 
 def data_dir() -> Path:
@@ -30,6 +35,7 @@ class Settings:
     ai_active_profile: str = ""
     ai_default_mode: str = "suggest"
     ai_step_limit: int = 8
+    ai_native_tools: bool = True    # Phase 13.6: use native tool-calling when the provider supports it
     ai_context: dict = field(default_factory=lambda: {
         "os": True, "shell": True, "cwd": True, "pkg": True, "term": 0, "services": False})
     env_targets: dict = field(default_factory=dict)       # .env path -> service/container to restart

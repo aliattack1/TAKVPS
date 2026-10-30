@@ -94,9 +94,16 @@ class SSHClient:
         self._watch = asyncio.create_task(self._watchdog())
 
     async def _verify_host(self, c: Credentials, tunnel=None) -> asyncssh.SSHKey:
-        """Trust-on-first-use: fingerprint must match the stored one or be approved."""
-        key = await asyncssh.get_server_host_key(c.host, c.port, tunnel=tunnel,
-                                                 login_timeout=15)
+        """Trust-on-first-use: fingerprint must match the stored one or be approved.
+
+        Note: ``asyncssh.get_server_host_key`` does NOT accept ``login_timeout`` (it
+        only takes ``options=SSHClientConnectionOptions(...)``), so we wrap the
+        timeout in an options object instead. Passing it as a kwarg raised
+        ``TypeError: got an unexpected keyword argument 'login_timeout'`` on every
+        fresh-connection attempt and aborted the host-key dialog.
+        """
+        opts = asyncssh.SSHClientConnectionOptions(login_timeout=15)
+        key = await asyncssh.get_server_host_key(c.host, c.port, tunnel=tunnel, options=opts)
         fp = key.get_fingerprint()
         ident = f"{c.host}:{c.port}"
         known = self.known_hosts.get(ident)

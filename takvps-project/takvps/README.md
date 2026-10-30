@@ -1,6 +1,12 @@
 # TAKVPS
 Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on servers.
 
+**Phase 13** (this release) adds persistent terminal sessions via tmux, a server-side Recycle
+Bin, recursive folder downloads, drag-and-drop uploads (desktop), persistent transfer history,
+native AI tool-calling, long-press on terminal rows to ask the AI, and a smart auto-scroll fix.
+Two long-standing bugs are also fixed: the SSH `get_server_host_key(login_timeout=)` TypeError,
+and the Tools page being unreachable from the Android bottom bar. See "Phase 13 notes" below.
+
 ## Run (desktop)
     pip install -r requirements.txt
     flet run main.py
@@ -11,6 +17,13 @@ Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on 
 ## Build APK
     flet build apk
 `cryptography` (asyncssh's only native dependency) is resolved from pypi.flet.dev.
+
+## CI
+GitHub Actions workflows live in `.github/workflows/`:
+- `tests.yml` — runs pytest on every push/PR (Python 3.10, 3.11, 3.12).
+- `release.yml` — on a `v*` tag push, builds the Android APK (arm64-v8a) and Windows .exe
+  distribution and creates a GitHub Release with both artifacts attached. Manual dispatch from
+  the Actions tab builds without creating a Release.
 
 ## Phase 2 notes
 - Credentials are encrypted at rest (Fernet). Default: key in app-private storage;
@@ -139,3 +152,55 @@ Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on 
 - SSH tunnels: local forwards bound to 127.0.0.1 only; stop when the connection drops; favorites per server.
 - Disk usage: drill-down with bars + cleanup assistant (package caches, journal, rotated logs, unused Docker data, unused
   packages/old kernels on apt). Docker volumes need a typed CLEAN. Shows how much space was actually freed.
+
+## Phase 13 notes (Persistent terminals · Recycle bin · Folder transfers · Drag-drop · Transfer history · Native AI · Long-press · Auto-scroll)
+- **Persistent terminal sessions (tmux):** the Terminal page has a new "Sessions" toolbar button (hub icon) that lists
+  tmux sessions on the server. Tap a session to attach in a new tab; long-press creates a new named session. Detach
+  inside the session with Ctrl-B then D and it keeps running on the server — survive SSH drops, reconnect from any
+  client. Falls back to a normal shell when `tmux` isn't installed (the dialog says so explicitly). Nothing is installed
+  by the app; you install tmux yourself (`apt install tmux` / `dnf install tmux` / `pacman -S tmux`).
+- **Recycle Bin:** delete now offers "Move to bin" (default) and "Delete forever". The bin lives at `~/.takvps-recycle/`
+  on the server, with a sidecar `.meta/<entry>.json` recording the original path so restore is exact. Restore refuses
+  to overwrite an existing file. Empty bin and per-entry "delete forever" both confirm first. The bin itself, `/`,
+  and top-level system folders are protected. Auto-cleanup helper (`purge_older_than_command`) is available for cron.
+- **Folder transfers (Two-Pane Transfer):** download now handles folders — the file manager walks the remote tree via
+  SFTP, queues one mkdir step for the local tree, then enqueues each file as a normal transfer so progress/cancel
+  still works. Same in reverse for upload (planned). Confirm dialog shows file count + total size before starting.
+- **Drag-and-drop:** on desktop, dragging files from the OS file manager onto the Files page uploads them (uses Flet's
+  `page.on_drop`). Mobile doesn't fire drop events, so the Upload button is still the path there.
+- **Persistent transfer history:** finished transfers are appended to `transfer_history.json` (app-private, 200-item
+  cap) and shown in a "History" section at the bottom of the Transfers dialog. Survives app restarts. Clear from the
+  dialog or just leave it; it caps itself.
+- **Native AI tool-calling (Phase 13.6):** the assistant now uses the provider's native function-calling protocol
+  (OpenAI / Anthropic / Gemini) instead of parsing bash blocks from the model's text. The model proposes a structured
+  `run_shell` tool call; the existing risk classifier + approval gate still apply, so dangerous commands still need
+  typed confirmation. Falls back automatically to the Phase 7 structured (bash-block) path when the provider doesn't
+  support tools or when the toggle in Settings → AI is off. Default: on.
+- **Long-press → AI chat:** long-press any row in the terminal scrollback to open a context menu with "Send to AI"
+  (sends the pressed row + 3 lines of context, marked with ▶) and "Copy line". Quicker than the existing "robot"
+  button when you want the AI to focus on one specific line.
+- **Smart auto-scroll:** the terminal output list no longer yanks you back to the bottom when new output arrives
+  while you're scrolled up reading. Scroll back to the bottom (within 60 px) to resume following.
+
+### Phase 13 bug fixes
+- **SSH connection timeout bug:** `asyncssh.get_server_host_key()` doesn't accept `login_timeout` as a kwarg (it
+  only takes `options=SSHClientConnectionOptions(...)`), so every fresh-connection attempt failed at the host-key
+  check with `TypeError: got an unexpected keyword argument 'login_timeout'`. Fixed by wrapping the timeout in an
+  options object (`core/ssh_client.py:_verify_host`).
+- **Tools page unreachable on Android:** the Tools hub page was at index 5+ in the navigation list, so the phone
+  bottom bar (3 slots + "More") showed Overview / Monitor / Files and buried Tools deep in the drawer. Fixed by
+  bumping `BOTTOM_SLOTS` to 4 and migrating the saved `nav_order` to include "tools" at position 3 — now the
+  bottom bar shows Overview / Monitor / Files / Tools + "More", so every manager is one tap away.
+
+### Phase 13 caveats
+1. **Folder upload via drag-drop** is single-level for now (Flet's `on_drop` reports files, not folders). Walking
+   a dropped folder tree is Phase 14 work; for now drag files (or many files at once) and use the dialog flow for
+   uploading folder-shaped things.
+2. **Auto-scroll detection** uses `on_scroll`'s pixel offset; if a future Flet version changes the event shape,
+   the fallback (`auto_scroll = True` briefly) is wrapped in try/except so it can't break rendering.
+3. **Native tool-calling** requires the model itself to support tools, not just the provider. Old GPT-3.5 snapshots
+   and some local Ollama models don't support tools — for those the request will succeed but no tool_calls come
+   back, and the conversation falls through to the structured (bash-block) path on the next loop iteration.
+4. **Recycle bin on encrypted / read-only filesystems:** the bin is created under `$HOME/.takvps-recycle/`. If your
+   home is read-only or quota-limited, the move-into-bin step will fail with a clear error.
+

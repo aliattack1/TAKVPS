@@ -49,7 +49,7 @@ from .pages.users import users_page
 from .theme import PHONE_MAX_WIDTH, SPACE
 
 LIVE_KEYS = ("servers", "overview", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "tunnels", "diskusage", "health", "databases")   # rebuilt on connection events
-BOTTOM_SLOTS = 3                                 # phone bottom bar: 3 pages + "More"
+BOTTOM_SLOTS = 4                                 # phone bottom bar: 4 pages + "More" (Phase 13: was 3, now includes Tools)
 PANEL_WIDTH = 400
 FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings")
 
@@ -117,9 +117,26 @@ class Shell:
             saved.insert(1 if saved else 0, "monitor")
         if "editor" not in saved:
             saved.insert(saved.index("files") + 1 if "files" in saved else len(saved), "editor")
+        # Phase 13 fix: make 'tools' reachable from the bottom bar on phones.
+        # Previously it was at index 5+ (buried in the drawer), so the only way
+        # to reach it was the search palette. Now BOTTOM_SLOTS=4 and we ensure
+        # tools sits inside the first 4 slots.
+        if "tools" not in saved:
+            saved.insert(min(3, len(saved)), "tools")
+        elif saved.index("tools") >= BOTTOM_SLOTS:
+            # User has tools but it's outside the bottom-bar slots — move it up.
+            saved.remove("tools")
+            saved.insert(BOTTOM_SLOTS - 1, "tools")
         order = [k for k in saved if k in reg]
         order += [k for k in ("tools", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "quick", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "servers", "settings") if k not in order]
         order += [k for k in reg if k not in order]
+        # Persist the migrated nav_order back so we don't redo this every render.
+        if list(c.store.data.nav_order) != saved:
+            c.store.data.nav_order = saved
+            try:
+                c.store.save()
+            except Exception:  # noqa: BLE001
+                pass
         return [reg[k] for k in order]
 
     @property

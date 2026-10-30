@@ -13,6 +13,8 @@ from services.ai import client
 from services.ai.chat import (MODES, ContextOptions, Msg, build_context, build_system, estimate_tokens,
                               first_command, is_local_url, split_blocks, to_api_messages)
 from services.ai.providers import DEFAULT_URLS, KINDS, ProviderError
+from services.ai.tools import (ToolCall, extract_command, supports_tools, tool_result_message,
+                               validate_command_safety)
 from services.redact import redact
 from services.risk import classify
 from storage.ai_profiles import AIProfile
@@ -42,6 +44,9 @@ class ChatController:
         self.task: Optional[asyncio.Task] = None
         self.running = False
         self.pending_prefill: Optional[str] = None
+        # Phase 13.6: tool results waiting to be sent in the next request.
+        # Each entry is a provider-shaped dict ready for the API call.
+        self._tool_result_msgs: list[dict] = []
 
     # ---- state ----
     def ensure_loaded(self) -> None:
@@ -137,9 +142,47 @@ class ChatController:
         steps = 0
         try:
             while True:
-                reply = await self._reply()
-                if reply is None or self.mode == "suggest":
+                # Phase 13.6: prefer native tool-calling when enabled and supported;
+                # otherwise fall back to the Phase 7 structured (bash-block) path.
+                use_tools = self.s.ai_native_tools and self._provider_supports_tools()
+                if use_tools:
+                    reply, calls = await self._reply_with_tools()
+                else:
+                    reply, calls = await self._reply(), []
+                if reply is None:
                     break
+                if self.mode == "suggest":
+                    break
+                # Native tool-calling path: if the model emitted tool calls, run them.
+                if calls:
+                    for call in calls:
+                        steps += 1
+                        if steps > self.s.ai_step_limit:
+                            self._note(f"Stopped: reached the {self.s.ai_step_limit}-step limit.")
+                            break
+                        ok, msg = validate_command_safety(call.args.get("command", ""))
+                        if not ok:
+                            self._add(Msg("result", msg, cmd="(invalid tool call)", exit=-1, ai=True))
+                            continue
+                        cmd, sudo = extract_command(call)
+                        if not cmd:
+                            continue
+                        self._note(f"Step {steps}/{self.s.ai_step_limit}: {cmd.splitlines()[0][:80]}")
+                        if not await self.gate(cmd, auto_safe=self.mode == "agent"):
+                            self._add(Msg("result", "The user declined to run this command.",
+                                          cmd=cmd, exit=None, ai=True))
+                            break
+                        result = await self.execute(cmd, ai=True)
+                        self._add(result)
+                        # Feed the tool result back into the message stream so the
+                        # model can continue the conversation.
+                        tool_msg = tool_result_message(self.profile().kind, call,
+                                                       result.text, result.exit or 0)
+                        # Stash it as a synthetic assistant message; the next _reply
+                        # will pick it up via to_api_messages.
+                        self._tool_result_msgs.append(tool_msg)
+                    continue     # loop back for the model's next reply
+                # Structured fallback: look for a bash block in the text.
                 cmd = first_command(reply)
                 if not cmd:
                     break
@@ -159,6 +202,17 @@ class ChatController:
             self.persist()
             if self.view:
                 self.view.set_running(False)
+
+    def _provider_supports_tools(self) -> bool:
+        """True if the active profile's provider kind supports native tool-calling."""
+        p = self.profile()
+        if p is None:
+            return False
+        # The profile's `kind` lives on the config returned by ai_profiles.config().
+        # We avoid the network round-trip (and the vault unlock) by reading the
+        # stored kind directly off the profile.
+        kind = getattr(p, "kind", "") or ""
+        return supports_tools(kind)
 
     def _note(self, text: str) -> None:
         if self.view:
@@ -217,6 +271,76 @@ class ChatController:
             self.view.refresh_msg(m)
         self.persist()
         return m.text
+
+    # ---- Phase 13.6: native tool-calling reply ----
+    async def _reply_with_tools(self) -> tuple[Optional[str], list[ToolCall]]:
+        """Stream a reply with native tool-calling. Returns (assistant_text, tool_calls).
+
+        On any error, the assistant message is rolled back (matching `_reply`'s behavior)
+        and (None, []) is returned so the conversation loop stops.
+        """
+        p = self.profile()
+        if p is None:
+            toast(self.page, "Set up an AI profile first.", error=True)
+            open_profiles(self.ctx)
+            return None, []
+        try:
+            if p.api_key_enc and not await self.ctx.ensure_unlocked():
+                return None, []
+            cfg = self.ctx.ai_profiles.config(p, self.ctx.vault)
+        except VaultError as e:
+            toast(self.page, str(e), error=True)
+            return None, []
+        ctxt, _ = redact(await self.context_text())
+        system = build_system(self.mode, ctxt)
+        api = to_api_messages(self.msgs, lambda t: redact(t)[0])
+        if not api:
+            return None, []
+        # If we have pending tool results from a previous turn, splice them in
+        # at the end of the message list before sending.
+        if self._tool_result_msgs:
+            api = api + list(self._tool_result_msgs)
+            self._tool_result_msgs = []     # consumed
+        m = Msg("assistant", "", ai=True)
+        self.msgs.append(m)
+        if self.view:
+            self.view.add(m)
+        calls: list[ToolCall] = []
+        try:
+            async for ev in client.stream_chat_with_tools(cfg, api, system, tools_enabled=True):
+                etype = ev.get("type")
+                if etype == "text":
+                    m.text += ev.get("delta", "")
+                    if self.view:
+                        self.view.stream(m)
+                elif etype == "tool_calls":
+                    calls = ev.get("calls", [])
+        except ProviderError as e:
+            if m.text:
+                m.text += f"\n\n⚠ {e.message}"
+                if self.view:
+                    self.view.refresh_msg(m)
+            else:
+                self.msgs.remove(m)
+                if self.view:
+                    self.view.remove(m)
+            toast(self.page, e.message, error=True)
+            return None, []
+        except asyncio.CancelledError:
+            m.text += "\n\n_(stopped)_"
+            if self.view:
+                self.view.refresh_msg(m)
+            raise
+        if not m.text.strip() and not calls:
+            self.msgs.remove(m)
+            if self.view:
+                self.view.remove(m)
+            toast(self.page, "The model returned an empty reply.", error=True)
+            return None, []
+        if self.view:
+            self.view.refresh_msg(m)
+        self.persist()
+        return m.text, calls
 
     # ---- commands ----
     async def gate(self, cmd: str, auto_safe: bool) -> bool:

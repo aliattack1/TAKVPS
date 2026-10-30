@@ -17,6 +17,8 @@ from services import sysinfo as sysinfo_svc
 from services.alerts import Alert, AlertRunner
 from services.monitor import MonitorPoller, MonitorState, Thresholds
 from services.transfers import TransferQueue
+from services.transfer_history import (TransferHistory, history_path, load as load_history,
+                                       save as save_history, record_finished, dedupe_against_queue)
 from storage.activity import ActivityLog
 from storage.applock import AppLockStore
 from storage.ai_profiles import AIProfileStore
@@ -88,6 +90,8 @@ class AppContext:
         self.files_state = FilesState()
         self.transfers = TransferQueue(self.ssh, page.run_task, self._transfers_changed)
         self.transfers_view = None
+        # Phase 13.5: persistent transfer history — survives app restarts.
+        self.transfer_history: TransferHistory = load_history(history_path(data_dir()))
         self.open_editor: Callable[[str], None] = lambda path: toast(
             self.page, "The code editor arrives in Phase 5.")
         # set by the shell
@@ -95,6 +99,19 @@ class AppContext:
         self.refresh_ui: Callable[[], None] = lambda: None
 
     def _transfers_changed(self) -> None:
+        # Phase 13.5: persist any newly-finished transfers to the history file.
+        try:
+            new_done = [t for t in self.transfers.items
+                        if t.status in ("done", "failed", "cancelled")
+                        and not getattr(t, "_hist_recorded", False)]
+            for t in new_done:
+                record_finished(t, self.transfer_history)
+                t._hist_recorded = True     # type: ignore[attr-defined]
+            if new_done:
+                save_history(history_path(data_dir()), self.transfer_history)
+        except Exception:  # noqa: BLE001
+            # History is best-effort; never break the UI over a failed write.
+            pass
         if self.transfers_view:
             self.transfers_view.refresh()
 

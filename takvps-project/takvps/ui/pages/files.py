@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import stat as st_mod
 from typing import Callable, Optional
 
@@ -12,6 +13,8 @@ from core.fmt import fmt_mtime, human_size
 from core.models import RemoteEntry
 from services import envfile as ENV
 from services import files as F
+from services import recyclebin as RB
+from services import folder_transfer as FT
 from services.transfers import unique_local_path
 from storage.settings import resolve_download_dir
 from .. import theme
@@ -59,6 +62,8 @@ class FileBrowser:
         self._render()
         if ctx.ssh.status.value == "connected":
             self.page.run_task(self.load)
+        # Phase 13.4: hook the OS-level drop event (desktop only; no-op on mobile).
+        self.attach_drop_zone()
 
     # ------------------------------------------------------------ small helpers
     @property
@@ -133,6 +138,7 @@ class FileBrowser:
                 ft.PopupMenuItem(content=ft.Text("New file"), icon=ft.Icons.NOTE_ADD,
                                  on_click=lambda _: self._go(self.new_file))]),
             self._icon_btn(ft.Icons.UPLOAD, "Upload", lambda _: self._go(self.upload)),
+            self._icon_btn(ft.Icons.DELETE_SWEEP, "Recycle bin", lambda _: self._go(self.open_recycle_bin)),
             self._icon_btn(ft.Icons.SWAP_VERT, "Transfers", lambda _: open_transfers(self.ctx)),
         ]
         if self.compact and self.on_close:
@@ -388,17 +394,67 @@ class FileBrowser:
 
     # ------------------------------------------------------------ delete
     def delete(self, entries: list[RemoteEntry]) -> None:
+        """Phase 13.2: delete now goes to the recycle bin (~/.takvps-recycle/)
+        so it can be restored. A "Permanently delete" option is offered too."""
         bad = [e for e in entries if F.is_protected(e.path, self.ctx.ssh.home)]
         if bad:
             toast(self.page, f"Refusing to delete “{bad[0].name}”: it is a system or home folder.", error=True)
             return
+        # Also check the recyclebin's own protected list (the bin itself, root, etc.)
+        for e in entries:
+            blocked, reason = RB.is_protected(e.path, self.ctx.ssh.home)
+            if blocked:
+                toast(self.page, reason, error=True)
+                return
         has_dir = any(e.is_dir for e in entries)
         what = f"“{entries[0].name}”" if len(entries) == 1 else f"{len(entries)} items"
-        body = (f"Permanently delete {what}"
-                + (", including everything inside any folders" if has_dir else "")
-                + ". There is no recycle bin yet, so this cannot be undone.")
-        confirm(self.page, "Delete?", body, lambda: self._delete_now(entries),
-                typed="delete" if has_dir else None, yes_label="Delete")
+        body = (f"Move {what} to the Recycle Bin? You can restore it from there."
+                + (" Folders move recursively." if has_dir else ""))
+
+        def _to_bin() -> None:
+            self.page.run_task(self._recycle_now, entries)
+
+        def _permanent() -> None:
+            old_body = (f"Permanently delete {what}"
+                        + (", including everything inside any folders" if has_dir else "")
+                        + ". This CANNOT be undone (the recycle bin is bypassed).")
+            confirm(self.page, "Permanently delete?", old_body, lambda: self._delete_now(entries),
+                    typed="delete" if has_dir else None, yes_label="Delete forever")
+
+        # Use a custom dialog so we can offer both options side by side.
+        dlg = ft.AlertDialog(
+            title=ft.Text("Delete?"), modal=True,
+            content=ft.Container(width=360, content=ft.Text(body)),
+            actions=[
+                ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
+                ft.TextButton("Delete forever", on_click=lambda _: (self.page.pop_dialog(), _permanent())),
+                ft.FilledTonalButton("Move to bin", on_click=lambda _: (self.page.pop_dialog(), _to_bin())),
+            ])
+        self.page.show_dialog(dlg)
+
+    async def _recycle_now(self, entries: list[RemoteEntry]) -> None:
+        """Move the entries into the recycle bin with a sidecar metadata file each."""
+        home = self.ctx.ssh.home
+        try:
+            await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
+        except TakError as e:
+            self._err(e)
+            return
+        errors, last = 0, None
+        for e in entries:
+            try:
+                entry_name = RB.safe_entry_name(e.path)
+                move_cmd, write_meta_cmd = RB.recycle_command(home, e.path, entry_name)
+                await self.ctx.ssh.run(move_cmd, timeout=120)
+                await self.ctx.ssh.run(write_meta_cmd, timeout=10)
+            except TakError as ex:
+                errors += 1
+                last = ex
+        if errors:
+            self._err(last)
+        else:
+            toast(self.page, f"Moved {len(entries)} item(s) to the Recycle Bin.")
+        await self.load(self.cwd)
 
     async def _delete_now(self, entries: list[RemoteEntry]) -> None:
         errors = 0
@@ -413,6 +469,106 @@ class FileBrowser:
         else:
             toast(self.page, f"Deleted {len(entries)} item(s).")
         await self.load(self.cwd)
+
+    # ------------------------------------------------------------ recycle bin
+    async def open_recycle_bin(self) -> None:
+        """Show the recycle bin dialog: list, restore, permanently delete, empty."""
+        if not self._connected():
+            toast(self.page, "Not connected.", error=True)
+            return
+        home = self.ctx.ssh.home
+        try:
+            await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
+            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+            entries = RB.parse_list(r.stdout)
+        except TakError as e:
+            self._err(e)
+            return
+        self._render_recycle_bin_dialog(entries)
+
+    def _render_recycle_bin_dialog(self, entries: list[RB.BinEntry]) -> None:
+        home = self.ctx.ssh.home
+        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+        if not entries:
+            col.controls.append(ft.Text("The Recycle Bin is empty.", size=13, opacity=0.7))
+        for e in entries:
+            col.controls.append(ft.Row([
+                ft.Icon(ft.Icons.FOLDER if e.is_dir else ft.Icons.INSERT_DRIVE_FILE, size=20),
+                ft.Column([
+                    ft.Text(e.name, no_wrap=True, weight=ft.FontWeight.W_500),
+                    ft.Text(f"Was: {e.orig_path}", size=11, opacity=0.7, no_wrap=True),
+                    ft.Text(f"{human_size(e.size)} · recycled {fmt_mtime(e.mtime)}",
+                            size=11, opacity=0.6, no_wrap=True),
+                ], spacing=2, expand=True),
+                ft.IconButton(ft.Icons.RESTORE, tooltip="Restore to original path", width=44, height=44,
+                              on_click=lambda _, en=e: self.page.run_task(self._restore_entry, en)),
+                ft.IconButton(ft.Icons.DELETE_FOREVER, tooltip="Delete forever", width=44, height=44,
+                              on_click=lambda _, en=e: self.page.run_task(self._delete_bin_entry, en)),
+            ], spacing=4))
+        actions = [ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]
+        if entries:
+            actions.insert(0, ft.TextButton("Empty bin", on_click=lambda _: self.page.run_task(self._empty_bin)))
+        dlg = ft.AlertDialog(
+            title=ft.Text("Recycle Bin"), modal=True,
+            content=ft.Container(width=460, height=420, content=col),
+            actions=actions)
+        self.page.show_dialog(dlg)
+
+    async def _restore_entry(self, e: RB.BinEntry) -> None:
+        home = self.ctx.ssh.home
+        # Make sure the original parent dir exists (the user might have deleted
+        # the folder it lived in too).
+        try:
+            await self.ctx.ssh.run(RB.ensure_parent_command(e.orig_path), timeout=10)
+            move_cmd, del_meta = RB.restore_command(home, e.name, e.orig_path, overwrite=False)
+            # If the destination already exists, refuse — the user has to delete first.
+            if await self.ctx.ssh.exists(e.orig_path):
+                toast(self.page, f"Refusing to restore: '{e.orig_path}' already exists.", error=True)
+                return
+            await self.ctx.ssh.run(move_cmd, timeout=60)
+            await self.ctx.ssh.run(del_meta, timeout=5)
+        except TakError as ex:
+            self._err(ex)
+            return
+        toast(self.page, f"Restored to {e.orig_path}")
+        # Refresh the dialog with the remaining entries.
+        try:
+            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+            entries = RB.parse_list(r.stdout)
+        except TakError:
+            entries = []
+        self.page.pop_dialog()
+        self._render_recycle_bin_dialog(entries)
+
+    async def _delete_bin_entry(self, e: RB.BinEntry) -> None:
+        home = self.ctx.ssh.home
+        try:
+            await self.ctx.ssh.run(RB.delete_entry_command(home, e.name, e.is_dir), timeout=30)
+        except TakError as ex:
+            self._err(ex)
+            return
+        toast(self.page, "Deleted forever.")
+        try:
+            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+            entries = RB.parse_list(r.stdout)
+        except TakError:
+            entries = []
+        self.page.pop_dialog()
+        self._render_recycle_bin_dialog(entries)
+
+    async def _empty_bin(self) -> None:
+        home = self.ctx.ssh.home
+        if not await self.ctx.safe_confirm("Empty Recycle Bin",
+                                          "Permanently delete everything in the bin? This cannot be undone."):
+            return
+        try:
+            await self.ctx.ssh.run(RB.empty_bin_command(home), timeout=30)
+        except TakError as ex:
+            self._err(ex)
+            return
+        toast(self.page, "Recycle Bin emptied.")
+        self.page.pop_dialog()
+        self._render_recycle_bin_dialog([])
 
     # ------------------------------------------------------------ paste
     async def paste(self) -> None:
@@ -442,16 +598,106 @@ class FileBrowser:
 
     # ------------------------------------------------------------ transfers
     def download(self, entries: list[RemoteEntry]) -> None:
-        files = [e for e in entries if not e.is_dir]
-        if len(files) < len(entries):
-            toast(self.page, "Folder download isn't supported yet — files only.")
-        if not files:
+        """Phase 13.3: now supports folders. Folder downloads walk the remote tree
+        over SFTP, queue a directory-mkdir step, then enqueue one file transfer per file
+        so the existing transfer queue / progress / cancel machinery handles it."""
+        if not entries:
             return
+        files = [e for e in entries if not e.is_dir]
+        folders = [e for e in entries if e.is_dir]
         dest = resolve_download_dir(self.s)
-        for e in files:
-            self.ctx.transfers.add_download(e.path, str(unique_local_path(dest, e.name)), e.name, e.size)
+        # Single-file fast path: keep the existing simple queue path.
+        if not folders:
+            for e in files:
+                self.ctx.transfers.add_download(e.path, str(unique_local_path(dest, e.name)), e.name, e.size)
+            self._clear_selection()
+            toast(self.page, f"Queued {len(files)} download(s) → {dest}")
+            return
+        # Anything with a folder goes through the folder-transfer flow.
+        self.page.run_task(self._download_with_folders, entries, dest)
+
+    async def _download_with_folders(self, entries: list[RemoteEntry], dest_dir) -> None:
+        """Walk each folder remotely via SFTP, build a plan, mkdir the local tree,
+        then enqueue one file transfer per file."""
+        import asyncio
+        from pathlib import Path
+        ssh = self.ctx.ssh
+        # Walk the remote tree under each entry.
+        all_files: list[tuple[str, str, int]] = []   # (remote_abs, local_abs, size)
+        total_files, total_bytes = 0, 0
+        per_folder_dirs: list[list[str]] = []         # relative posix dirs to mkdir on the local side
+        try:
+            for entry in entries:
+                if not entry.is_dir:
+                    # Single file: just queue it (mirroring the simple path).
+                    local_name = entry.name
+                    local_path = str(unique_local_path(dest_dir, local_name))
+                    all_files.append((entry.path, local_path, entry.size))
+                    total_files += 1
+                    total_bytes += entry.size
+                    continue
+                # Folder: walk recursively via SFTP readdir.
+                tree = await self._walk_remote(entry.path)
+                plan = FT.build_plan_down(tree, entry.path, str(dest_dir / entry.name), entry.name)
+                per_folder_dirs.append([str(Path(dest_dir / entry.name) / d) for d in plan.dirs])
+                for src, dst, sz in FT.plan_entries(plan):
+                    all_files.append((src, dst, sz))
+                total_files += plan.file_count
+                total_bytes += plan.total_bytes
+        except TakError as e:
+            self._err(e)
+            return
+        if not all_files:
+            toast(self.page, "Nothing to download (the folder is empty).")
+            return
+        # Confirm with a size summary so 5 GB doesn't surprise anyone on mobile data.
+        summary = FT.truncate_for_display(
+            FT.FolderTransferPlan("down", "summary", "", "", [], [
+                FT.TreeNode(rel=f"f{i}", is_dir=False, size=sz) for i, (_, _, sz) in enumerate(all_files)
+            ], total_bytes))
+        if not await self.ctx.safe_confirm("Download",
+                                          f"{total_files} item(s) · {summary}\n→ {dest_dir}"):
+            return
+        # Create the local dirs first (mkdir is cheap; doing it up-front avoids races
+        # with the sequential transfer queue).
+        try:
+            for dirs in per_folder_dirs:
+                FT.make_local_dirs(str(dest_dir), [])
+                for d in dirs:
+                    Path(d).mkdir(parents=True, exist_ok=True)
+            # Local single-file destinations also need their parent.
+            for _, local_path, _ in all_files:
+                Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            toast(self.page, f"Couldn't create local folders: {e}", error=True)
+            return
+        # Enqueue each file.
+        for remote, local, size in all_files:
+            name = posixpath.basename(remote)
+            self.ctx.transfers.add_download(remote, local, name, size)
         self._clear_selection()
-        toast(self.page, f"Queued {len(files)} download(s) → {dest}")
+        toast(self.page, f"Queued {total_files} download(s) → {dest_dir}")
+
+    async def _walk_remote(self, root: str) -> list[FT.TreeNode]:
+        """Recursive readdir. Returns a flat list of TreeNode (relative posix paths,
+        is_dir, size). Avoids shell `find` so this works even when the shell is busy."""
+        out: list[FT.TreeNode] = []
+        # Iterative DFS so deep trees don't blow the recursion limit.
+        stack: list[tuple[str, str]] = [(root, "")]
+        while stack:
+            abs_path, rel = stack.pop()
+            try:
+                entries = await self.ctx.ssh.listdir(abs_path)
+            except TakError:
+                continue
+            for e in entries:
+                child_rel = (rel + "/" + e.name).strip("/") if rel else e.name
+                if e.is_dir and not e.is_link:
+                    out.append(FT.TreeNode(rel=child_rel, is_dir=True))
+                    stack.append((e.path, child_rel))
+                else:
+                    out.append(FT.TreeNode(rel=child_rel, is_dir=False, size=e.size))
+        return out
 
     async def upload(self) -> None:
         if not self._connected():
@@ -493,6 +739,52 @@ class FileBrowser:
                     f"(e.g. “{conflicts[0]}”).", queue, yes_label="Overwrite")
         else:
             queue()
+
+    # ------------------------------------------------------------ Phase 13.4: drag-and-drop
+    def attach_drop_zone(self) -> None:
+        """Hook the page-level drop event (desktop only) so dragging files from the
+        OS file manager onto the file list uploads them. Mobile platforms don't fire
+        `page.on_drop`, so this is a no-op there; the Upload button still works."""
+        if not self._connected():
+            return
+        # Don't double-register: the FileBrowser may be rebuilt on every page switch.
+        if getattr(self.page, "_takvps_drop_attached", False):
+            return
+        self.page._takvps_drop_attached = True
+
+        def _on_drop(e) -> None:
+            # Only handle drops when the Files page (or its side panel) is the active view.
+            files = getattr(e, "files", None) or []
+            paths = []
+            for f in files:
+                p = getattr(f, "path", None) or getattr(f, "name", None)
+                if p:
+                    paths.append(p)
+            if not paths:
+                return
+            self.page.run_task(self._upload_dropped, paths)
+
+        try:
+            self.page.on_drop = _on_drop
+        except (AttributeError, TypeError):
+            # Older Flet or unsupported platform — silently skip; the Upload button still works.
+            pass
+
+    async def _upload_dropped(self, paths: list[str]) -> None:
+        """Phase 13.4: handle files dropped from the OS into the file list."""
+        if not self._connected():
+            return
+        if not await self.ctx.safe_confirm("Upload dropped files",
+                                          f"{len(paths)} file(s) dropped onto {self.cwd}"):
+            return
+        for path in paths:
+            name = os.path.basename(path)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = 0
+            self.ctx.transfers.add_upload(path, F.join(self.cwd, name), name, size)
+        toast(self.page, f"Queued {len(paths)} dropped file(s) for upload.")
 
     # ------------------------------------------------------------ dialogs
     def properties(self, e: RemoteEntry) -> None:

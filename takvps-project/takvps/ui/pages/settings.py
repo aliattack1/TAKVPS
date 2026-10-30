@@ -57,6 +57,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
         except ValueError:
             pass
 
+    def set_ai_native_tools(e):
+        s.ai_native_tools = bool(e.control.value)
+        store.save()
+
     def set_term_font(e):
         s.terminal_font_size = int(e.control.value)
         store.save()
@@ -172,6 +176,11 @@ def settings_page(ctx: AppContext) -> ft.Control:
                     options=[ft.DropdownOption(key=k, text=v) for k, v in MODES.items()]),
         ft.TextField(label="Agent step limit", value=str(s.ai_step_limit), width=160,
                      keyboard_type=ft.KeyboardType.NUMBER, on_change=set_ai_steps),
+        ft.Switch(label="Native tool-calling (Phase 13)", value=s.ai_native_tools, on_change=set_ai_native_tools),
+        ft.Text("When on (default), the assistant uses the provider's native function-calling "
+                "protocol (OpenAI / Anthropic / Gemini) instead of parsing bash blocks from the "
+                "model's text. Falls back automatically for providers or models that don't support it.",
+                size=12, opacity=0.7),
         ft.Text("Bring your own key. Messages go straight from this device to your provider; secrets are "
                 "redacted first. Commands never run without the approval rules of the chosen mode.",
                 size=12, opacity=0.7),
