@@ -23,6 +23,7 @@ from services.terminal import (BOLD, ITAL, REV, UNDER, Screen, TerminalSession, 
                                key_sequence)
 from services import tmux as tmux_svc
 from services import term_search
+from services import mouse as mouse_svc
 from .. import theme
 from ..components.common import toast
 from ..context import AppContext
@@ -322,6 +323,15 @@ class TerminalView:
         # auto_scroll is OFF now; we scroll manually in render() only when _at_bottom.
         self.out = ft.ListView(expand=True, spacing=0, auto_scroll=False,
                                on_scroll=self._on_scroll)
+        # Phase 14 Part 9: wrap the output ListView in a Container with mouse
+        # handlers so we can capture clicks and wheel-scrolles when the remote
+        # app (vim/less/tmux) has enabled mouse reporting.
+        self.output_container = ft.Container(
+            content=self.out, bgcolor=BG, expand=True, padding=6, border_radius=8,
+            on_tap_down=self._on_tap_down,
+            on_hover=self._on_hover,
+            on_click=self._on_click,
+        )
         self.title = ft.Text("", size=11, opacity=0.7, no_wrap=True)
         self.ctrl_btn = ft.TextButton("Ctrl", height=44, on_click=lambda _: ctl.toggle_ctrl())
         self.input = self._make_input()
@@ -333,7 +343,7 @@ class TerminalView:
         self.control = ft.Column([
             ft.Container(self.tabs, padding=ft.Padding.symmetric(horizontal=4)),
             self._find_bar,
-            ft.Container(self.out, bgcolor=BG, expand=True, padding=6, border_radius=8),
+            self.output_container,
             self.title, self._keys(), self.input], expand=True, spacing=4)
         self.attach()
 
@@ -374,6 +384,55 @@ class TerminalView:
             self.out.auto_scroll = False
         except Exception:  # noqa: BLE001
             pass
+
+    # ---------------------------------------------------------------- Phase 14 Part 9: mouse
+    def _pixel_to_cell(self, local_pos) -> tuple[int, int]:
+        """Convert a pixel position (from a Flet TapEvent/HoverEvent) to a
+        1-based terminal cell coordinate (col, row)."""
+        if local_pos is None:
+            return (1, 1)
+        # The output Container has 6px padding around the ListView.
+        px = float(getattr(local_pos, "x", 0) or 0) - 6
+        py = float(getattr(local_pos, "y", 0) or 0) - 6
+        fs = self.ctl.s.terminal_font_size
+        # Cell width ≈ 0.6 × font size (matches TerminalController.size()).
+        col = int(px / (fs * 0.6)) + 1
+        row = int(py / (fs * 1.3)) + 1
+        return (max(1, col), max(1, row))
+
+    def _on_tap_down(self, e) -> None:
+        """Phase 14 Part 9: a tap (click) on the terminal output. If the remote
+        app has enabled mouse reporting, send the SGR mouse sequence."""
+        s = self.ctl.session
+        if s is None or not s.screen.mouse_reporting:
+            return     # app hasn't requested mouse events — let the tap do nothing
+        col, row = self._pixel_to_cell(getattr(e, "local_position", None))
+        # We don't know which button from Flet's TapEvent; default to left.
+        # Flet's on_tap_down fires on any button on desktop.
+        seq = mouse_svc.encode_click(mouse_svc.BUTTON_LEFT, col, row)
+        s.write(seq)
+        # If mode 1003 (any-event) is on, also send a release.
+        if s.screen.mouse_any:
+            rel_seq = mouse_svc.encode_click(mouse_svc.BUTTON_LEFT, col, row, release=True)
+            s.write(rel_seq)
+
+    def _on_click(self, e) -> None:
+        """Phase 14 Part 9: fallback click handler (some platforms fire on_click
+        instead of on_tap_down). Same logic as _on_tap_down."""
+        self._on_tap_down(e)
+
+    def _on_hover(self, e) -> None:
+        """Phase 14 Part 9: mouse motion. Only sent when mode 1003 (any-event)
+        is on — vim uses this for mouse-aware cursor positioning."""
+        s = self.ctl.session
+        if s is None or not s.screen.mouse_reporting or not s.screen.mouse_any:
+            return
+        col, row = self._pixel_to_cell(getattr(e, "local_position", None))
+        # Motion events use button code 35 (button 3 + release bit 32) in legacy
+        # encoding, but SGR uses the actual button. For hover-without-button,
+        # we send button 3 (right) which most apps treat as "no button".
+        seq = mouse_svc.encode_click(mouse_svc.BUTTON_RIGHT, col, row)
+        s.write(seq)
 
     # ---------------------------------------------------------------- Phase 14 Part 6: find-in-output
     def _make_find_bar(self) -> ft.Control:

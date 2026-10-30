@@ -58,6 +58,12 @@ class Screen:
         self.cursor_visible = True
         self.app_cursor = False
         self.bracketed = False
+        # Phase 14 Part 9: mouse reporting modes. Set by DECSET 1000/1003/1006.
+        # When mouse_button or mouse_any is on AND mouse_sgr is on, the UI
+        # captures mouse events and sends them to the PTY via encode_sgr().
+        self.mouse_button = False     # DECSET 1000: report button presses
+        self.mouse_any = False         # DECSET 1003: report presses + releases + motion
+        self.mouse_sgr = False        # DECSET 1006: SGR encoding (the format we emit)
         self.title = ""
         self._responses: list[str] = []
         self._state, self._buf = "g", ""
@@ -69,6 +75,14 @@ class Screen:
     def take_responses(self) -> str:
         out, self._responses = "".join(self._responses), []
         return out
+
+    # ---------------------------------------------------------------- mouse
+    @property
+    def mouse_reporting(self) -> bool:
+        """Phase 14 Part 9: True when the remote app has requested mouse events.
+        Requires at least one reporting mode (1000 or 1003) AND the SGR
+        encoding (1006) — we don't emit legacy-format mouse events."""
+        return (self.mouse_button or self.mouse_any) and self.mouse_sgr
 
     # ---------------------------------------------------------------- feeding
     def feed(self, text: str) -> None:
@@ -333,6 +347,16 @@ class Screen:
                 self.grid, self.cx, self.cy, self.style, self.top, self.bottom = self._saved_main
                 self.alt_active, self._saved_main = False, None
             self.wrap_pending = False
+        # Phase 14 Part 9: mouse reporting modes.
+        elif n == 1000:
+            self.mouse_button = on
+        elif n == 1003:
+            self.mouse_any = on
+        elif n == 1006:
+            self.mouse_sgr = on
+        elif n == 1015:
+            # urxvt encoding — we accept the mode flag but always emit SGR.
+            pass
 
     def _erase_display(self, mode: int) -> None:
         if mode == 0:

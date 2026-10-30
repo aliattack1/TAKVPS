@@ -42,6 +42,11 @@ detected by the new "Verify integrity" button on the Activity page.
 renders the structured tool-call payloads (function name, args, result) as a collapsible block
 on assistant messages that used native tool-calling, so you can see exactly what the model sent.
 
+**Phase 14 (Part 9)** adds mouse reporting to the terminal — when vim/less/tmux enable mouse
+mode (DECSET 1000/1003/1006), clicks and wheel-scrolls on the terminal output are sent to the
+remote app as SGR mouse sequences, so you can click in vim or scroll in less without touching
+the keyboard.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -444,4 +449,30 @@ GitHub Actions workflows live in `.github/workflows/`:
   `format_tool_calls` (empty, single, multiple-separated), count/has/summary helpers, the
   `Msg.tool_calls` field (default, set/get, to_dict/from_dict roundtrip, old-format load), and
   realistic end-to-end request→result cycles.
+
+## Phase 14 Part 9 notes (Mouse reporting in the terminal)
+- The terminal emulator now recognizes the DEC private modes for mouse reporting:
+  - **DECSET 1000** — report button presses (button mode).
+  - **DECSET 1003** — report presses + releases + motion (any-event mode; used by vim).
+  - **DECSET 1006** — SGR encoding (the format we emit).
+  - **DECSET 1015** — urxvt encoding (accepted but we always emit SGR).
+- When a remote app (vim, less, tmux) enables mouse reporting, the terminal output's Container
+  captures `on_tap_down` (clicks), `on_click` (fallback), and `on_hover` (motion) events. Pixel
+  coordinates are converted to 1-based terminal cell coordinates (col, row) using the same
+  font-metric formula as `TerminalController.size()` (cell width ≈ 0.6 × font size).
+- **SGR format**: `\x1b[<{code};{x};{y}M` for press, `...m` for release. The `code` encodes
+  the button (0=left, 1=middle, 2=right, 64=wheel-up, 65=wheel-down) plus modifiers (Shift=4,
+  Alt=8, Ctrl=16).
+- **Motion events** (mode 1003) are sent only when `mouse_any` is on — vim uses this for
+  mouse-aware cursor positioning.
+- **Coordinates are clamped to 1–224** for safety (the legacy coordinate range; some apps
+  still expect it even in SGR mode).
+- **No-op when mouse reporting is off** — clicks on the terminal output do nothing when the
+  remote app hasn't requested mouse events, so normal terminal behaviour (text selection,
+  scroll) is unaffected.
+- Pure helper `services/mouse.py` (no Flet, no asyncssh) is fully tested with 51 tests in
+  `tests/test_phase14_part9.py` covering SGR encoding (all buttons, wheel, modifiers, release,
+  clamping), convenience functions, mode detection, `should_report` logic, SGR response parsing,
+  Flet button-name mapping, `Screen` mouse-mode flags (enable/disable/reset/urxvt), and realistic
+  vim/less/tmux scenarios.
 

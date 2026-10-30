@@ -8,8 +8,9 @@
 > Part 6 (A5 — search in terminal scrollback) ✅ done.
 > Part 7 (B3 — audit log tamper-evidence) ✅ done.
 > Part 8 (D4 — tool-call replay & inspection) ✅ done.
+> Part 9 (A4 — mouse reporting in the terminal) ✅ done.
 > Bonus fix: scrollable toolbars on every page topbar (narrow-phone usability).
-> The remaining items below are candidates for Part 9+.
+> The remaining items below are candidates for Part 10+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -41,11 +42,15 @@ and emoji. Combining marks attach to the previous glyph at zero width.
 **Implementation:** `services/wcwidth.py`, `services/terminal.py` (`_put`, `_ground` backspace,
 `_erase_line`, `_fit`, `row_spans`, `spans_of_row`, `text`), 52 tests in `tests/test_phase14_part3.py`.
 
-### A4. Mouse reporting in the terminal
-Currently the emulator ignores mouse sequences. Adding mouse reporting (button 1 = click,
-button 4/5 = scroll) lets vim/less/tmux receive clicks and wheel-scroll, which matters for
-desktop use.
+### A4. Mouse reporting in the terminal ✅ DONE (Part 9)
+Added mouse reporting to the terminal emulator. When a remote app (vim/less/tmux) enables
+mouse mode via DECSET 1000 (button) / 1003 (any-event) / 1006 (SGR encoding), clicks and
+wheel-scrolls on the terminal output are captured and sent as SGR mouse sequences. Pixel
+coordinates are converted to terminal cell coordinates using the font-metric formula.
 **Effort:** medium. **Impact:** desktop power-user feature.
+**Implementation:** `services/mouse.py` (pure SGR encoder), `Screen.mouse_*` mode flags in
+`services/terminal.py`, `on_tap_down`/`on_hover` handlers in `ui/pages/terminal.py`, 51 tests
+in `tests/test_phase14_part9.py`.
 
 ### A5. Search in terminal scrollback ✅ DONE (Part 6)
 Added a "🔍 Find" button to the terminal toolbar that opens a search bar with case-sensitive
@@ -233,18 +238,18 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Parts 1–8 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
-prompts, terminal search, audit-log tamper-evidence, tool-call inspection), plus the
-scrollable-toolbars fix. For Part 9, the next-best candidates are:
+**Parts 1–9 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
+prompts, terminal search, audit-log tamper-evidence, tool-call inspection, mouse reporting),
+plus the scrollable-toolbars fix. For Part 10, the next-best candidates are:
 
-1. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
-   which matters for desktop use. Medium effort.
-2. **B2 — Encrypted export bundles**. Export the entire app state (servers, snippets, AI
+1. **B2 — Encrypted export bundles**. Export the entire app state (servers, snippets, AI
    profiles, transfer history, recycle bin metadata) as one encrypted bundle, so moving to a
    new phone is one paste instead of five. Medium effort, big for users with many servers.
-3. **D3 — Conversation branching**. A "branch from here" button on any assistant message that
+2. **D3 — Conversation branching**. A "branch from here" button on any assistant message that
    forks the conversation at that point, so you can explore two fixes without losing the original
    thread. Medium effort.
+3. **E1 — Lazy-load destination pages**. Defer file reads / network probes to `build()` time so
+   the app starts faster on a cold phone. Small effort, faster cold start.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.
