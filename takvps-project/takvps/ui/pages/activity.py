@@ -71,6 +71,26 @@ def activity_page(ctx: AppContext) -> ft.Control:
             ctx.refresh_ui()
         confirm(page, "Clear the activity log?", "This only removes the history on this device.", do, yes_label="Clear")
 
+    def verify_integrity(_):
+        """Phase 14 Part 7: check the hash chain and show the result."""
+        from services.audit_chain import summary_text, is_log_intact
+        results = ctx.activity.verify()
+        summary = summary_text(results)
+        intact = is_log_intact(results)
+        color = ft.Colors.GREEN if intact else ft.Colors.ERROR
+        icon = ft.Icons.VERIFIED if intact else ft.Icons.WARNING
+        page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Activity log integrity"), modal=True,
+            content=ft.Container(width=360, content=ft.Column([
+                ft.Row([ft.Icon(icon, color=color, size=24), ft.Text(summary, size=14, weight=ft.FontWeight.W_600, color=color)]),
+                ft.Text("Each record is chained to the previous one via a SHA-256 hash. "
+                        "Editing a single line breaks the chain and is detected here." if intact else
+                        "The chain is broken — at least one record was edited, inserted, or deleted "
+                        "after it was originally logged.",
+                        size=12, opacity=0.7),
+            ], tight=True, spacing=8)),
+            actions=[ft.TextButton("Close", on_click=lambda _: page.pop_dialog())]))
+
     seg.on_change = draw
     search.on_change = draw
     # initial fill without page.update (the page is being built)
@@ -79,6 +99,7 @@ def activity_page(ctx: AppContext) -> ft.Control:
     page.run_task(_first, draw)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
         ft.Row([ft.Text("Activity", size=22, weight=ft.FontWeight.W_600, expand=True),
+                ft.IconButton(ft.Icons.VERIFIED, tooltip="Verify integrity", width=44, height=44, on_click=verify_integrity),
                 ft.IconButton(ft.Icons.DELETE_SWEEP, tooltip="Clear log", width=44, height=44, on_click=clear)], scroll=ft.ScrollMode.AUTO),
         ft.Text("Commands this app ran on your servers (reads are not logged). Stored only on this device.", size=11, opacity=0.6),
         search, seg, lst], expand=True, spacing=8))

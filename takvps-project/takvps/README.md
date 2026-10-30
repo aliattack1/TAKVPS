@@ -34,6 +34,10 @@ toolbar opens a search bar with case-sensitive and regex toggles, live match cou
 prev/next navigation. Searches through the full scrollback + visible screen, including CJK
 and emoji text.
 
+**Phase 14 (Part 7)** adds tamper-evidence to the activity log — each record now carries a
+SHA-256 chained hash, so editing a single line (to cover your tracks) breaks the chain and is
+detected by the new "Verify integrity" button on the Activity page.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -376,4 +380,33 @@ GitHub Actions workflows live in `.github/workflows/`:
   compilation, match finding (literal + regex + case-sensitive + wide-char + multi-match-per-row),
   next/prev navigation with wrap-around, `match_at_row`, `summary`, `is_valid_regex`, and
   realistic scenarios (log search, CJK log search, long-output search).
+
+## Phase 14 Part 7 notes (Audit log tamper-evidence)
+- Each activity log record now carries two extra fields: `prev_hash` (the hash of the previous
+  record, or `"genesis"` for the first one) and `hash` (SHA-256 of `prev_hash + ":" + canonical_json(record)`).
+- The chain is **tamper-evident, not tamper-proof** — an attacker with write access to
+  `activity.jsonl` can still rewrite the whole file (including recomputing every hash). What they
+  CAN'T do is edit a single record in place without also re-hashing every subsequent record. This
+  catches the common case of "quietly edit one line to cover your tracks" and makes it visible.
+- The Activity page gains a **✓ Verify integrity** button (shield icon) next to the Clear button.
+  Tap it to check the chain: the result dialog shows "✓ 95 verified · 5 old (unverified)" when
+  everything is intact, or "⚠ 1 tampered · 2 broken chain" when something's wrong.
+- **Four verification statuses:**
+  - `verified` — hash matches and chain link is intact.
+  - `unverified` — no hash field (old record, pre-Phase-14-Part-7). Not tampered, just old.
+  - `tampered` — hash doesn't match (someone edited the record's content after it was logged).
+  - `broken_chain` — `prev_hash` doesn't match the previous record's hash (someone inserted or
+    deleted a record).
+- **Backward compatible:** old records without hash fields load fine and verify as UNVERIFIED
+  (not tampered). The chain starts fresh from the first hashed record.
+- **Corrupt JSON lines** (non-parseable) are handled gracefully — they're treated as records and
+  don't crash the verifier.
+- **Trim-safe:** when the log exceeds 3000 lines and trims to 2000, the last hash is re-read
+  from the file so new records chain correctly. (The trimmed records themselves will show
+  BROKEN_CHAIN if verified, since their `prev_hash` points to a now-deleted record — this is
+  expected and not a security issue.)
+- Pure helper `services/audit_chain.py` (no Flet, no asyncssh, stdlib `hashlib` + `json` only)
+  is fully tested with 40 tests in `tests/test_phase14_part7.py` covering canonical JSON
+  serialization, hash computation, chain building, verification (intact / tampered / deleted /
+  inserted / old / mixed / corrupt / trimmed), summary helpers, and `ActivityLog` integration.
 

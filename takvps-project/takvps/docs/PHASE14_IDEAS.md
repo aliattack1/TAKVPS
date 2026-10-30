@@ -6,8 +6,9 @@
 > Part 4 (B4 — SSH key generation in-app) ✅ done.
 > Part 5 (D1 — per-server AI system prompts) ✅ done.
 > Part 6 (A5 — search in terminal scrollback) ✅ done.
+> Part 7 (B3 — audit log tamper-evidence) ✅ done.
 > Bonus fix: scrollable toolbars on every page topbar (narrow-phone usability).
-> The remaining items below are candidates for Part 7+.
+> The remaining items below are candidates for Part 8+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -70,10 +71,15 @@ app state (servers, snippets, AI profiles, transfer history, recycle bin metadat
 encrypted bundle, so moving to a new phone is one paste instead of five.
 **Effort:** medium. **Impact:** big for users with many servers.
 
-### B3. Audit log tamper-evidence
-The activity log (`activity.jsonl`) is append-only but not tamper-evident. Add a chained hash
-(like a tiny blockchain) so a server admin can't quietly edit the log to cover their tracks.
+### B3. Audit log tamper-evidence ✅ DONE (Part 7)
+The activity log (`activity.jsonl`) is append-only but was not tamper-evident. Added a chained
+SHA-256 hash (like a tiny blockchain) so a server admin can't quietly edit the log to cover
+their tracks. Each record carries `prev_hash` and `hash` fields; editing a single line breaks
+the chain and is detected by the new "Verify integrity" button on the Activity page.
 **Effort:** small. **Impact:** important for compliance-oriented users.
+**Implementation:** `services/audit_chain.py` (pure helper), `ActivityLog.verify()` in
+`storage/activity.py`, "Verify integrity" button in `ui/pages/activity.py`, 40 tests in
+`tests/test_phase14_part7.py`.
 
 ### B4. SSH key generation in-app ✅ DONE (Part 4)
 Right now you have to generate SSH keys outside the app and paste them. Added a "Generate new…"
@@ -221,17 +227,18 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Parts 1–6 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
-prompts, terminal search), plus the scrollable-toolbars fix. For Part 7, the next-best
-candidates are:
+**Parts 1–7 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
+prompts, terminal search, audit-log tamper-evidence), plus the scrollable-toolbars fix. For
+Part 8, the next-best candidates are:
 
-1. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
-   admin can't quietly edit the log. Small effort, important for compliance users.
-2. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
+1. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
    that renders the structured tool-call payloads inline (collapsed by default), so curious
-   users can see exactly what the model sent.
-3. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
+   users can see exactly what the model sent. Small effort, transparency for power users.
+2. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
    which matters for desktop use. Medium effort.
+3. **B2 — Encrypted export bundles**. Export the entire app state (servers, snippets, AI
+   profiles, transfer history, recycle bin metadata) as one encrypted bundle, so moving to a
+   new phone is one paste instead of five. Medium effort, big for users with many servers.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.
