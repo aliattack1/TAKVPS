@@ -5,8 +5,9 @@
 > Part 3 (A3 — wide-character support in the terminal) ✅ done.
 > Part 4 (B4 — SSH key generation in-app) ✅ done.
 > Part 5 (D1 — per-server AI system prompts) ✅ done.
+> Part 6 (A5 — search in terminal scrollback) ✅ done.
 > Bonus fix: scrollable toolbars on every page topbar (narrow-phone usability).
-> The remaining items below are candidates for Part 6+.
+> The remaining items below are candidates for Part 7+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -44,11 +45,14 @@ button 4/5 = scroll) lets vim/less/tmux receive clicks and wheel-scroll, which m
 desktop use.
 **Effort:** medium. **Impact:** desktop power-user feature.
 
-### A5. Search in terminal scrollback
-Add a "Find in output" button to the terminal toolbar that opens a small overlay text field and
-highlights matching rows. The `Screen.text()` method already exists; matching rows can be
-highlighted via the existing span system.
+### A5. Search in terminal scrollback ✅ DONE (Part 6)
+Added a "🔍 Find" button to the terminal toolbar that opens a search bar with case-sensitive
+and regex toggles, live match count ("3 of 12 matches"), and prev/next navigation with
+wrap-around. Searches through the full scrollback + visible screen, including CJK and emoji
+text (uses the Phase 14 Part 3 wide-char projection). Caps at 500 matches for performance.
 **Effort:** small. **Impact:** big for long-running commands.
+**Implementation:** `services/term_search.py` (pure helper), find bar in `ui/pages/terminal.py`,
+44 tests in `tests/test_phase14_part6.py`.
 
 ---
 
@@ -217,16 +221,17 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Parts 1–5 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
-prompts), plus the scrollable-toolbars fix. For Part 6, the next-best candidates are:
+**Parts 1–6 are all done** (line charts, fleet actions, wide-char, SSH keygen, per-server AI
+prompts, terminal search), plus the scrollable-toolbars fix. For Part 7, the next-best
+candidates are:
 
-1. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
-   rows in the scrollback. Small effort, big value for long-running commands.
-2. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
+1. **B3 — Audit log tamper-evidence**. Add a chained hash to `activity.jsonl` so a server
    admin can't quietly edit the log. Small effort, important for compliance users.
-3. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
+2. **D4 — Tool-call replay & inspection**. A "Show raw tool calls" toggle in the chat settings
    that renders the structured tool-call payloads inline (collapsed by default), so curious
    users can see exactly what the model sent.
+3. **A4 — Mouse reporting in the terminal**. Lets vim/less/tmux receive clicks and wheel-scroll,
+   which matters for desktop use. Medium effort.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.

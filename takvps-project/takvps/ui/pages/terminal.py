@@ -22,6 +22,7 @@ from core.errors import TakError
 from services.terminal import (BOLD, ITAL, REV, UNDER, Screen, TerminalSession, color_hex, ctrl_char,
                                key_sequence)
 from services import tmux as tmux_svc
+from services import term_search
 from .. import theme
 from ..components.common import toast
 from ..context import AppContext
@@ -324,8 +325,14 @@ class TerminalView:
         self.title = ft.Text("", size=11, opacity=0.7, no_wrap=True)
         self.ctrl_btn = ft.TextButton("Ctrl", height=44, on_click=lambda _: ctl.toggle_ctrl())
         self.input = self._make_input()
+        # Phase 14 Part 6: search-in-scrollback overlay. Hidden by default;
+        # the Find toolbar button toggles it.
+        self._find_bar = self._make_find_bar()
+        self._find_matches: list = []          # list of term_search.Match
+        self._find_current: int | None = None   # index into _find_matches
         self.control = ft.Column([
             ft.Container(self.tabs, padding=ft.Padding.symmetric(horizontal=4)),
+            self._find_bar,
             ft.Container(self.out, bgcolor=BG, expand=True, padding=6, border_radius=8),
             self.title, self._keys(), self.input], expand=True, spacing=4)
         self.attach()
@@ -368,6 +375,107 @@ class TerminalView:
         except Exception:  # noqa: BLE001
             pass
 
+    # ---------------------------------------------------------------- Phase 14 Part 6: find-in-output
+    def _make_find_bar(self) -> ft.Control:
+        """A collapsible search bar above the terminal output. Hidden by default."""
+        self._find_field = ft.TextField(
+            hint_text="Find in output…", dense=True, expand=True, border_radius=8,
+            on_change=lambda _: self._run_find(),
+            on_submit=lambda _: self._find_next(),
+            autofocus=True)
+        self._find_status = ft.Text("", size=11, opacity=0.7, no_wrap=True)
+        self._find_case = ft.IconButton(ft.Icons.TEXT_FIELDS, tooltip="Match case", width=36, height=36,
+                                         selected=False, on_click=self._toggle_case)
+        self._find_regex = ft.IconButton(ft.Icons.CODE, tooltip="Regex", width=36, height=36,
+                                          selected=False, on_click=self._toggle_regex)
+        bar = ft.Container(
+            visible=False, padding=ft.Padding.symmetric(horizontal=4, vertical=2),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH, border_radius=8,
+            content=ft.Row([
+                ft.Icon(ft.Icons.SEARCH, size=18, opacity=0.7),
+                self._find_field,
+                self._find_case,
+                self._find_regex,
+                ft.IconButton(ft.Icons.ARROW_UPWARD, tooltip="Previous", width=36, height=36,
+                              on_click=lambda _: self._find_next(forward=False)),
+                ft.IconButton(ft.Icons.ARROW_DOWNWARD, tooltip="Next", width=36, height=36,
+                              on_click=lambda _: self._find_next(forward=True)),
+                self._find_status,
+                ft.IconButton(ft.Icons.CLOSE, tooltip="Close find", width=36, height=36,
+                              on_click=lambda _: self._toggle_find(visible=False)),
+            ], spacing=2, scroll=ft.ScrollMode.AUTO))
+        return bar
+
+    def _toggle_find(self, visible: bool | None = None) -> None:
+        """Show or hide the find bar. When showing, focus the field."""
+        if visible is None:
+            visible = not self._find_bar.visible
+        self._find_bar.visible = visible
+        if visible:
+            # Reset the search when opening.
+            self._find_matches = []
+            self._find_current = None
+            self._find_status.value = ""
+            self.page.run_task(self._focus_find)
+        else:
+            # Clear highlights when closing.
+            self._find_matches = []
+            self._find_current = None
+            self.render()
+        self.page.update()
+
+    async def _focus_find(self) -> None:
+        try:
+            await self._find_field.focus()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _toggle_case(self, e) -> None:
+        e.control.selected = not e.control.selected
+        self._run_find()
+
+    def _toggle_regex(self, e) -> None:
+        e.control.selected = not e.control.selected
+        self._run_find()
+
+    def _run_find(self) -> None:
+        """Run the search and update matches + status. Called on every keystroke."""
+        query = self._find_field.value or ""
+        if not query:
+            self._find_matches = []
+            self._find_current = None
+            self._find_status.value = ""
+            self.render()
+            return
+        case = self._find_case.selected
+        regex = self._find_regex.selected
+        s = self.ctl.session
+        if s is None:
+            return
+        scr = s.screen
+        # Search through scrollback + grid. We need the combined row list.
+        # scrollback is a deque; grid is a list. Both are lists of cells.
+        all_rows = list(scr.scrollback) + scr.grid
+        try:
+            self._find_matches = term_search.search(all_rows, query,
+                                                      case_sensitive=case, regex=regex)
+        except Exception:  # noqa: BLE001
+            self._find_matches = []
+        # Jump to the first match.
+        self._find_current = term_search.next_match(self._find_matches, None, forward=True) \
+            if self._find_matches else None
+        self._find_status.value = term_search.summary(self._find_matches, self._find_current)
+        self.render()
+
+    def _find_next(self, forward: bool = True) -> None:
+        """Jump to the next/prev match. Wraps around."""
+        if not self._find_matches:
+            return
+        self._find_current = term_search.next_match(self._find_matches,
+                                                      self._find_current, forward=forward)
+        self._find_status.value = term_search.summary(self._find_matches, self._find_current)
+        self.render()
+
     # ---------------------------------------------------------------- build
     def _make_input(self) -> ft.TextField:
         kw = dict(value=SENTINEL, hint_text="Tap to type", dense=True, on_change=self._on_input,
@@ -402,6 +510,8 @@ class TerminalView:
                               on_click=lambda _: ctl.ask_ai_about_output()),
                 ft.IconButton(ft.Icons.HUB, tooltip="Persistent sessions (tmux)", width=44, height=44,
                               on_click=lambda _: self.page.run_task(ctl.open_sessions_dialog)),
+                ft.IconButton(ft.Icons.SEARCH, tooltip="Find in output", width=44, height=44,
+                              on_click=lambda _: self._toggle_find()),
                 ft.IconButton(ft.Icons.CLEAR_ALL, tooltip="Clear", width=44, height=44,
                               on_click=lambda _: ctl.clear()),
                 ft.IconButton(ft.Icons.TEXT_DECREASE, tooltip="Smaller", width=44, height=44,

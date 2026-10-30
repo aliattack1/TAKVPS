@@ -29,6 +29,11 @@ is active, so you can write hard constraints like "Production — don't restart 
 **Phase 14 (scrollable toolbars fix)** makes every page's topbar / action-bar scroll
 horizontally on narrow phones so buttons stay reachable instead of overflowing off-screen.
 
+**Phase 14 (Part 6)** adds search-in-terminal-scrollback — a Find button in the terminal
+toolbar opens a search bar with case-sensitive and regex toggles, live match count, and
+prev/next navigation. Searches through the full scrollback + visible screen, including CJK
+and emoji text.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -349,4 +354,26 @@ GitHub Actions workflows live in `.github/workflows/`:
   already used `scroll=ft.ScrollMode.AUTO` (Files, terminal, editor, chat chips) are unchanged.
 - The bottom NavigationBar (4 slots + "More") and the NavigationDrawer (opened by "More") are
   already scrollable by Flet's built-in handling — no change needed there.
+
+## Phase 14 Part 6 notes (Search in terminal scrollback)
+- The terminal toolbar gains a **🔍 Find** button. Tap it to open a search bar above the output
+  area; type to search through the full scrollback + visible screen (up to 500 matches).
+- **Case-insensitive by default**; toggle the `Aa` button for case-sensitive. Toggle the `</>`
+  button for regex mode (invalid regexes are caught silently — no crash).
+- **Live match count** in the status label: "3 of 12 matches" or "No matches." Updates on every
+  keystroke.
+- **Prev / Next buttons** (▲ ▼) jump between matches with wrap-around. Pressing Enter in the
+  field also jumps to the next match.
+- **Wide-character aware:** searches through the plain-text projection of each row, skipping
+  `WIDE_CONT` sentinels (Phase 14 Part 3) so CJK and emoji text matches correctly. Match
+  positions are character offsets, not cell offsets.
+- **Line-oriented:** matches don't span row boundaries (terminal text is line-oriented). Each
+  row is searched independently.
+- **Caps at 500 matches** so a pathological search (e.g. matching every character in a 2000-line
+  scrollback) doesn't freeze the UI.
+- The search runs through `services/term_search.py` — a pure helper (no Flet, no asyncssh)
+  that's fully tested with 44 tests in `tests/test_phase14_part6.py` covering pattern
+  compilation, match finding (literal + regex + case-sensitive + wide-char + multi-match-per-row),
+  next/prev navigation with wrap-around, `match_at_row`, `summary`, `is_valid_regex`, and
+  realistic scenarios (log search, CJK log search, long-output search).
 
