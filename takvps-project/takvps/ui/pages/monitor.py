@@ -11,7 +11,7 @@ from core.fmt import human_duration, human_size
 from services.monitor import Metrics, ProcInfo, Thresholds, level, overall_level
 from .. import theme
 from ..components.common import card, confirm, toast
-from ..components.gauge import LEVEL_COLORS, RingGauge, Sparkline
+from ..components.gauge import LEVEL_COLORS, LineChartSpark, RingGauge
 from ..context import AppContext
 
 _HEALTH = {"ok": "Healthy", "warn": "Warning", "crit": "Critical"}
@@ -40,8 +40,15 @@ class MonitorView:
         self.health_txt = ft.Text("Waiting for data…")
         self.status = ft.Text("", size=11, opacity=0.6)
         self.g_cpu, self.g_ram, self.g_swap = RingGauge("CPU"), RingGauge("RAM"), RingGauge("Swap")
-        self.sp_cpu, self.sp_ram = Sparkline(), Sparkline()
-        self.sp_down, self.sp_up = Sparkline(), Sparkline()
+        # Phase 14: use real `flet_charts.LineChart` sparklines when available
+        # (and the user hasn't disabled them in Settings). LineChartSpark falls
+        # back to the bar Sparkline on its own, so we always construct one and
+        # let it pick.
+        use_lines = bool(self.ctx.store.data.monitor_line_charts)
+        self.sp_cpu = LineChartSpark(kind="cpu", enabled=use_lines)
+        self.sp_ram = LineChartSpark(kind="ram", enabled=use_lines)
+        self.sp_down = LineChartSpark(kind="down", enabled=use_lines)
+        self.sp_up = LineChartSpark(kind="up", enabled=use_lines)
         self.t_cpu, self.t_ram = ft.Text("", size=12), ft.Text("", size=12)
         self.t_down, self.t_up = ft.Text("", size=12), ft.Text("", size=12)
         self.cores_col = ft.Column(spacing=4)

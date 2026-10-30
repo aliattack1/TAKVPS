@@ -46,6 +46,9 @@ class Settings:
     terminal_font_size: int = 12
     editor_wrap: bool = True
     editor_backup: bool = False
+    # Phase 14: real LineChart in the Monitor. Falls back to bar sparkline when
+    # flet-charts isn't installed (see services/charts.charts_available).
+    monitor_line_charts: bool = True
     files_sort: str = "name"
     files_reverse: bool = False
     files_hidden: bool = False

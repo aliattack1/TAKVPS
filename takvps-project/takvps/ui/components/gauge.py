@@ -1,9 +1,17 @@
-"""Ring gauge and bar sparkline. Plain helper classes exposing `.control`."""
+"""Ring gauge and bar sparkline. Plain helper classes exposing `.control`.
+
+Phase 14: `LineChartSpark` uses `flet_charts.LineChart` when the package is
+importable, and transparently falls back to the bar `Sparkline` otherwise
+(or when the user disables line charts in Settings).
+"""
 from __future__ import annotations
 
 from typing import Optional, Sequence
 
 import flet as ft
+
+from services.charts import (build_series, charts_available, nice_y_max, pick_color,
+                             pick_stroke_width)
 
 LEVEL_COLORS = {"ok": ft.Colors.GREEN, "warn": ft.Colors.AMBER, "crit": ft.Colors.RED}
 
@@ -50,3 +58,92 @@ class Sparkline:
                 bar.height = max(1, min(self.height, v / top * self.height))
                 bar.opacity = 1.0
                 bar.bgcolor = color
+
+
+class LineChartSpark:
+    """Phase 14: real `flet_charts.LineChart` sparkline.
+
+    Falls back to the bar `Sparkline` automatically when:
+      - the `flet-charts` package isn't installed (`charts_available()` → False)
+      - the caller passes `enabled=False` (e.g. user disabled line charts in Settings)
+
+    Same `.control` / `.set()` shape as `Sparkline`, so the Monitor page can swap
+    one for the other without other code changes.
+    """
+
+    def __init__(self, kind: str = "cpu", height: int = 80, n: int = 120,
+                 enabled: bool = True) -> None:
+        self.kind, self.n, self.height = kind, n, height
+        self._fallback = Sparkline(n=min(60, n), height=height)
+        self._enabled = enabled and charts_available()
+        self._chart: Optional[ft.Control] = None
+        self._series_pts: list[tuple[float, float]] = []
+        self._fixed_max: Optional[float] = 100.0 if kind in ("cpu", "ram") else None
+        self._color = pick_color(kind)
+        self._stroke = pick_stroke_width(kind)
+        if self._enabled:
+            self._chart = self._make_chart()
+            self.control = self._chart
+        else:
+            self.control = self._fallback.control
+
+    def _make_chart(self) -> ft.Control:
+        """Build an empty `flet_charts.LineChart`. Rebuilt (cheaply) on each `set()`."""
+        try:
+            import flet_charts as fc
+        except ImportError:                                # pragma: no cover
+            self._enabled = False
+            return self._fallback.control
+        # We build the chart with an empty series and update `data_series` on
+        # each `set()`. The y-axis range is set on set() too.
+        chart = fc.LineChart(
+            expand=True,
+            height=self.height,
+            interactive=False,                             # sparklines don't need tooltips
+            animation=False,                               # avoid the build-up animation on every poll
+            horizontal_grid_lines=fc.ChartGridLines(),
+            # Hide axis labels — the card already shows the current value as text.
+            left_axis=fc.ChartAxis(show_labels=False, show_min=False, show_max=False),
+            bottom_axis=fc.ChartAxis(show_labels=False, show_min=False, show_max=False),
+            min_x=0, max_x=float(self.n - 1),
+            min_y=0, max_y=self._fixed_max or 1.0,
+        )
+        return chart
+
+    def set(self, values: Sequence[float], vmax: Optional[float] = None,
+            color: Optional[str] = None) -> None:
+        """Update the chart. `vmax` and `color` are accepted for API parity with
+        `Sparkline`; we use them only on the fallback path."""
+        if not self._enabled or self._chart is None:
+            # Fall back to the bar sparkline. Pick a sensible color.
+            self._fallback.set(values, vmax=vmax, color=color or self._color)
+            return
+        # Native LineChart path. Build the points list and replace the series.
+        try:
+            import flet_charts as fc
+        except ImportError:                                # pragma: no cover
+            self._enabled = False
+            self._fallback.set(values, vmax=vmax, color=color or self._color)
+            return
+        pts = build_series(values, fixed_max=None,
+                           padding=max(0, self.n - len(list(values))))
+        y_max = nice_y_max(values, fixed_max=vmax or self._fixed_max)
+        data_color = color or self._color
+        # Reuse the same LineChart object; just swap data_series and y-range.
+        # This is much cheaper than rebuilding the chart on every poll.
+        self._chart.data_series = [
+            fc.LineChartData(
+                points=[fc.LineChartDataPoint(x=x, y=y, show_tooltip=False) for x, y in pts],
+                color=data_color,
+                stroke_width=self._stroke,
+                curved=True,                               # smoother lines for short histories
+                # Hide per-point markers on a sparkline — they'd add visual noise.
+                point=False,
+                selected_point=False,
+                above_line_bgcolor=None,
+                below_line_bgcolor=None,
+            )
+        ]
+        self._chart.max_y = y_max
+        self._chart.max_x = float(max(self.n - 1, len(pts) - 1))
+

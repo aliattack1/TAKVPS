@@ -1,11 +1,15 @@
 # TAKVPS
 Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on servers.
 
-**Phase 13** (this release) adds persistent terminal sessions via tmux, a server-side Recycle
+**Phase 13** added persistent terminal sessions via tmux, a server-side Recycle
 Bin, recursive folder downloads, drag-and-drop uploads (desktop), persistent transfer history,
 native AI tool-calling, long-press on terminal rows to ask the AI, and a smart auto-scroll fix.
-Two long-standing bugs are also fixed: the SSH `get_server_host_key(login_timeout=)` TypeError,
-and the Tools page being unreachable from the Android bottom bar. See "Phase 13 notes" below.
+
+**Phase 14 (Part 1)** swaps the Monitor's bar sparklines for real `flet_charts.LineChart`
+curves, with automatic fallback to the bar sparkline when the `flet-charts` package isn't
+installed or when the user toggles it off in Settings → Monitoring.
+
+See the per-phase notes below for details.
 
 ## Run (desktop)
     pip install -r requirements.txt
@@ -203,4 +207,22 @@ GitHub Actions workflows live in `.github/workflows/`:
    back, and the conversation falls through to the structured (bash-block) path on the next loop iteration.
 4. **Recycle bin on encrypted / read-only filesystems:** the bin is created under `$HOME/.takvps-recycle/`. If your
    home is read-only or quota-limited, the move-into-bin step will fail with a clear error.
+
+## Phase 14 Part 1 notes (Real line charts in the Monitor)
+- The Monitor page now uses `flet_charts.LineChart` for the four history sparklines (CPU, RAM, network down,
+  network up). Curved lines, no per-point markers, no axis labels (the card title already shows the live value),
+  grid lines for readability.
+- **Automatic fallback:** when `flet-charts` isn't importable (older install, slim APK), or when the user toggles
+  the new "Use line charts" switch off in Settings → Monitoring, `LineChartSpark` transparently renders the
+  Phase 3 bar sparkline instead. No code changes needed elsewhere.
+- **Per-series colors:** CPU=green, RAM=amber, down=blue, up=teal — matches the Phase 3 palette so the upgrade
+  looks consistent.
+- **Fixed y-axis** for CPU/RAM (0–100%) so a CPU spike doesn't rescale the chart and hide the trend. Network
+  series auto-scale with 15% headroom.
+- The chart object is built once and only its `data_series` / `max_y` are swapped on each poll, so a 2-second
+  poll interval is cheap (no full chart rebuild).
+- New settings: `monitor_line_charts` (default ON). `requirements.txt` adds `flet-charts>=0.2`.
+- 27 new tests in `tests/test_phase14.py` cover the pure chart helpers (`build_series`, `nice_y_max`,
+  `pick_color`, `pick_stroke_width`, `last_value_str`, `should_use_line_charts`) and the fallback path of
+  `LineChartSpark`.
 

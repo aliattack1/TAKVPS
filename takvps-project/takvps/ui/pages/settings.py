@@ -81,6 +81,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
         s.monitor_interval = float(e.control.value)
         store.save()
 
+    def set_line_charts(e):
+        s.monitor_line_charts = bool(e.control.value)
+        store.save()
+
     def thr_slider(label, attr, lo=30):
         cur = getattr(s, attr)
 
@@ -163,6 +167,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
                     on_select=set_interval,
                     options=[ft.DropdownOption(key=k, text=f"{k} s") for k in ("1", "2", "5", "10", "30")]),
         thr_slider("CPU", "thr_cpu"), thr_slider("RAM", "thr_ram"), thr_slider("Disk", "thr_disk"),
+        ft.Switch(label="Use line charts (Phase 14)", value=s.monitor_line_charts, on_change=set_line_charts),
+        ft.Text("Real `flet-charts.LineChart` sparklines in the Monitor instead of the bar fallback. "
+                "Falls back automatically when the package isn't installed.",
+                size=12, opacity=0.7),
         ft.Text("Polling runs only while the Monitor page is open.", size=12, opacity=0.7),
         ft.Divider(), h("Files"),
         ft.Switch(label="Show hidden files", value=s.files_hidden, on_change=set_hidden),
