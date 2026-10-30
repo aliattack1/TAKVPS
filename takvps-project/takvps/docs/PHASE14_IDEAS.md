@@ -2,7 +2,8 @@
 
 > **Progress:** Part 1 (A2 — real line charts in the Monitor) ✅ done.
 > Part 2 (C5 — multi-server fleet actions) ✅ done.
-> The remaining items below are candidates for Part 3+.
+> Part 3 (A3 — wide-character support in the terminal) ✅ done.
+> The remaining items below are candidates for Part 4+.
 
 After Phase 13, the TAKVPS app has reached a fairly complete state: every phase 1–13 feature
 is implemented, 197 unit tests pass, and the Android + Windows release builds are wired up in
@@ -25,11 +26,14 @@ for CPU/RAM/disk history. The bar sparkline stays as a fallback if the chart mod
 **Effort:** small. **Impact:** big visual upgrade for the most-used page.
 **Implementation:** `services/charts.py`, `ui/components/gauge.LineChartSpark`, toggle in Settings → Monitoring.
 
-### A3. Wide-character support in the terminal
-Phase 6 noted CJK and emoji misalign. The emulator in `services/terminal.py` counts every
-character as 1 cell. Add a `wcwidth`-style width lookup (Python's `unicodedata.east_asian_width`
-is the data source; pure-Python, no new deps) so vim/nano/less render properly with CJK text.
+### A3. Wide-character support in the terminal ✅ DONE (Part 3)
+Phase 6 noted CJK and emoji misalign. The emulator in `services/terminal.py` counted every
+character as 1 cell. Added a `wcwidth`-style width lookup (Python's `unicodedata.east_asian_width`
+as the data source; pure-Python, no new deps) so vim/nano/less render properly with CJK text
+and emoji. Combining marks attach to the previous glyph at zero width.
 **Effort:** small. **Impact:** important for non-English users.
+**Implementation:** `services/wcwidth.py`, `services/terminal.py` (`_put`, `_ground` backspace,
+`_erase_line`, `_fit`, `row_spans`, `spans_of_row`, `text`), 52 tests in `tests/test_phase14_part3.py`.
 
 ### A4. Mouse reporting in the terminal
 Currently the emulator ignores mouse sequences. Adding mouse reporting (button 1 = click,
@@ -203,16 +207,16 @@ the demo, or stub it with fake data.
 
 ## Recommendation for the next part
 
-**Part 1 (A2 — line charts)** and **Part 2 (C5 — fleet actions)** are both done — those were
-my top two recommendations. For Part 3, the next-best candidates by impact-to-effort ratio are:
+**Part 1 (A2 — line charts)**, **Part 2 (C5 — fleet actions)**, and **Part 3 (A3 — wide-char)**
+are all done. For Part 4, the next-best candidates by impact-to-effort ratio are:
 
-1. **A3 — Wide-character support in the terminal** (CJK + emoji alignment). Tiny effort, helps
-   every non-English user; pure-Python `unicodedata.east_asian_width` lookup, no new deps.
-2. **B4 — SSH key generation in-app**. Smooths onboarding; uses the existing
+1. **B4 — SSH key generation in-app**. Smooths onboarding; uses the existing
    `cryptography` package (already a dep) for ed25519 keygen, then the Phase 11a
    `authorized_keys` flow to install the public key.
-3. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
+2. **D1 — Per-server AI system prompts**. Small change to the connection profile + system
    prompt builder; reduces false-positive dangerous suggestions for production servers.
+3. **A5 — Search in terminal scrollback**. A "Find in output" button that highlights matching
+   rows in the scrollback. Small effort, big value for long-running commands.
 
 All three are well-scoped, build on existing infrastructure, and don't introduce new platform
 dependencies.

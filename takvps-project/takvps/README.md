@@ -13,6 +13,10 @@ installed or when the user toggles it off in Settings → Monitoring.
 runner: tap ▶ on the Fleet page to run a one-off command or a saved snippet across every
 saved server in parallel, with a live per-server progress dialog and a Stop-all button.
 
+**Phase 14 (Part 3)** adds wide-character (CJK + emoji) glyph width support to the terminal
+emulator, so `vim`, `nano`, `less` and `htop` render correctly with Chinese / Japanese /
+Korean text and emoji. Combining marks attach to the previous glyph at zero width.
+
 See the per-phase notes below for details.
 
 ## Run (desktop)
@@ -252,4 +256,27 @@ GitHub Actions workflows live in `.github/workflows/`:
 - **Pure runner** in `services/fleet_runner.py` (no Flet, no asyncssh) is fully tested with 31 tests in
   `tests/test_phase14_part2.py` covering success / fail / error / timeout / skip / cancel / preflight /
   gate / concurrency cap / risk classification / ordering / history file IO.
+
+## Phase 14 Part 3 notes (Wide-character support in the terminal)
+- The VT100/xterm emulator in `services/terminal.py` now respects the Unicode `East_Asian_Width`
+  property: CJK ideographs (中文汉字), Japanese kana (あいう / アイウ), Korean Hangul (한글), fullwidth
+  Latin (ＡＢＣ１２３), and most emoji (😀 ❌ ✅ ⭐) occupy **two cells**, exactly like a real terminal.
+- **Combining marks** (U+0300–U+036F, ZWJ U+200D, variation selectors U+FE00–U+FE0F) are zero-width and
+  attach to the previous glyph — so `e` + combining acute renders as one cell, not two.
+- **Internal representation:** a wide character is stored as `(char, style)` in the first cell and a
+  `WIDE_CONT` sentinel (empty string) in the second cell. The renderer (`row_spans`, `spans_of_row`,
+  `text()`) skips continuation cells, so copy/paste gives just the wide character with no gap.
+- **Backspace** skips past continuation cells back to the wide char's first cell, matching real terminals.
+- **Erasing** (CSI K, CSI J, CSI P) clears both halves of a wide character atomically — no dangling
+  half-glyphs left behind.
+- **Wrapping:** a wide character that doesn't fit in the remaining columns wraps to the next line
+  (real terminals do the same; otherwise the glyph would render in one cell and misalign everything).
+- **Resize** (`_fit`) drops orphaned wide chars cleanly when a row is truncated mid-pair — both the
+  orphaned first-half and orphaned continuation are replaced with blanks.
+- **Backward compatible:** all 9 original Phase 6 terminal tests still pass unchanged. ASCII text,
+  ANSI colors, scroll regions, alternate screen, and cursor movement work exactly as before.
+- **Pure helper** `services/wcwidth.py` (no Flet, no asyncssh) is fully tested with 52 tests in
+  `tests/test_phase14_part3.py` covering width classification, combining marks, the `WIDE_CONT`
+  sentinel, `string_width`, lru_cache behavior, and every emulator code path (put, backspace, wrap,
+  erase, resize, row_spans, text, overwrite, ANSI colors with CJK, realistic vim/htop status lines).
 

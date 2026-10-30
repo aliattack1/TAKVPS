@@ -3,7 +3,11 @@
 Supported: printable text, CR/LF/BS/TAB, cursor movement, erase, insert/delete line/char,
 scroll regions, SGR (16/256/true colour, bold/italic/underline/reverse), save/restore cursor,
 alternate screen (vim/less/htop/nano), application-cursor mode, cursor visibility, DSR/DA replies.
-Not supported: wide (CJK/emoji) glyph widths, mouse reporting, charsets, double-width lines.
+
+Phase 14 Part 3: wide (CJK/emoji) glyph widths are now supported — wide characters
+occupy two cells, the second cell holds a `WIDE_CONT` sentinel that the renderer
+skips. Combining marks (Mn/Me/Cf) attach to the previous char at zero width.
+Not supported: mouse reporting, charsets, double-width lines.
 """
 from __future__ import annotations
 
@@ -11,6 +15,8 @@ import inspect
 import itertools
 from collections import deque
 from typing import Any, Awaitable, Callable, Optional
+
+from services.wcwidth import WIDE_CONT, char_width, is_wide_continuation
 
 Style = tuple          # (fg, bg, flags)   fg/bg: None | int(0-255) | "#rrggbb"
 DEFAULT: Style = (None, None, 0)
@@ -97,9 +103,15 @@ class Screen:
         elif ch == "\r":
             self.cx, self.wrap_pending = 0, False
         elif ch == "\b":
-            self.cx, self.wrap_pending = max(0, self.cx - 1), False
+            # Backspace: move left. If the cell to the left is a wide-char
+            # continuation, skip past it to the wide char's first cell.
+            self.cx = max(0, self.cx - 1)
+            if self.cx > 0 and is_wide_continuation(self.grid[self.cy][self.cx][0]):
+                self.cx -= 1
+            self.wrap_pending = False
         elif ch == "\t":
             self.cx = min(self.cols - 1, (self.cx // 8 + 1) * 8)
+            self.wrap_pending = False
         elif ch >= " " and ch != "\x7f":
             self._put(ch)
 
@@ -144,14 +156,67 @@ class Screen:
 
     # ---------------------------------------------------------------- primitives
     def _put(self, ch: str) -> None:
+        """Write one character at the cursor.
+
+        Phase 14 Part 3: wide chars (CJK, emoji) occupy two cells — the first
+        holds the character, the second holds `WIDE_CONT`. Combining marks
+        (Mn/Me/Cf, returned as width 0 by `char_width`) attach to the previous
+        cell instead of advancing the cursor — that matches what real terminals
+        do (the mark is rendered on top of the base glyph).
+        """
+        w = char_width(ch)
+        if w == 0:
+            # Combining mark / ZWJ / variation selector: attach to the previous
+            # cell if there is one and it isn't itself a continuation. We store
+            # the composed form so the renderer can show the base+mark together.
+            if self.cx > 0:
+                prev_ch, prev_st = self.grid[self.cy][self.cx - 1]
+                if not is_wide_continuation(prev_ch) and prev_ch != " ":
+                    # Compose: append the combining char to the base's cell.
+                    self.grid[self.cy][self.cx - 1] = (prev_ch + ch, prev_st)
+            return
         if self.wrap_pending:
             self.cx, self.wrap_pending = 0, False
             self._lf()
+        # Phase 14 Part 3: a wide character needs TWO consecutive cells. If we're
+        # at the last column, there isn't room — wrap to the next line first
+        # (real terminals do the same; otherwise the wide glyph would render in
+        # just one cell and misalign everything after it).
+        if w == 2 and self.cx >= self.cols - 1:
+            self.cx, self.wrap_pending = 0, False
+            self._lf()
+        # If we're about to overwrite a wide char's first cell, clear its
+        # continuation cell too so we don't leave a dangling sentinel.
+        # Likewise, if we're writing onto a continuation cell, clear the
+        # matching first cell.
+        if self.cx < self.cols - 1:
+            cur = self.grid[self.cy][self.cx]
+            nxt = self.grid[self.cy][self.cx + 1]
+            if is_wide_continuation(nxt[0]):
+                # We're overwriting a wide char's first cell — clear the cont.
+                self.grid[self.cy][self.cx + 1] = (" ", DEFAULT)
+            if is_wide_continuation(cur[0]) and self.cx > 0:
+                # We're at a continuation cell; clear its first cell too.
+                self.grid[self.cy][self.cx - 1] = (" ", DEFAULT)
+        elif is_wide_continuation(self.grid[self.cy][self.cx][0]) and self.cx > 0:
+            # Edge case: continuation cell at the last column.
+            self.grid[self.cy][self.cx - 1] = (" ", DEFAULT)
+
         self.grid[self.cy][self.cx] = (ch, self.style)
-        if self.cx >= self.cols - 1:
-            self.wrap_pending = True
+        if w == 2:
+            # Wide char: also mark the next cell as the continuation. We already
+            # wrapped above if we were at the last column, so cx < cols-1 here.
+            self.grid[self.cy][self.cx + 1] = (WIDE_CONT, self.style)
+            if self.cx + 1 >= self.cols - 1:
+                self.wrap_pending = True
+            else:
+                self.cx += 2
         else:
-            self.cx += 1
+            # Narrow char: standard one-cell advance.
+            if self.cx >= self.cols - 1:
+                self.wrap_pending = True
+            else:
+                self.cx += 1
 
     def _lf(self) -> None:
         if self.cy == self.bottom:
@@ -288,8 +353,30 @@ class Screen:
         blank = (" ", (None, self.style[1], 0))
         row = self.grid[self.cy]
         a, b = (self.cx, self.cols) if mode == 0 else (0, self.cx + 1) if mode == 1 else (0, self.cols)
+        # Phase 14 Part 3: when erasing cells, also clear the *partner* cell of
+        # any wide character we touch, so we don't leave a dangling half-glyph.
+        # Detect pairs in the original row first, then blank cell + partner.
         for i in range(a, min(b, self.cols)):
+            partner = -1
+            if i + 1 < self.cols and is_wide_continuation(row[i + 1][0]):
+                partner = i + 1                       # this cell is the wide first half
+            elif i > 0 and (not is_wide_continuation(row[i][0])
+                            and row[i][0] != " "
+                            and char_width(row[i][0]) == 2):
+                # Cell i is itself a wide first half whose continuation is at i+1.
+                # (Already covered by the branch above when i+1 is in range.)
+                pass
             row[i] = blank
+            if partner >= 0:
+                row[partner] = blank
+        # If the FIRST cell of the range was a wide-char continuation (i.e. its
+        # first half is just to the left, at index a-1), clear that half too so
+        # we don't leave a wide glyph with a blank partner.
+        if a > 0:
+            left = row[a - 1]
+            if (not is_wide_continuation(left[0]) and left[0] != " "
+                    and char_width(left[0]) == 2):
+                row[a - 1] = blank
 
     def _sgr(self, params: list[int]) -> None:
         fg, bg, fl = self.style
@@ -341,7 +428,28 @@ class Screen:
     # ---------------------------------------------------------------- resize / output
     @staticmethod
     def _fit(row: list, cols: int) -> list:
-        return row[:cols] + [(" ", DEFAULT)] * (cols - len(row))
+        """Truncate or pad a row to exactly `cols` cells.
+
+        Phase 14 Part 3: if the cut would split a wide character (i.e. its first
+        cell survives but its continuation cell is dropped), replace the orphaned
+        first cell with a blank so we don't render a wide glyph in 1 cell.
+        """
+        out = list(row[:cols])
+        # Pad with blanks if the row was shorter than cols.
+        if len(out) < cols:
+            out += [(" ", DEFAULT)] * (cols - len(out))
+        # Fix the boundary: if the last cell of the truncated row is a wide
+        # first-half (its continuation would have been at index cols), drop it.
+        if out:
+            last_ch, last_st = out[-1]
+            if (not is_wide_continuation(last_ch) and last_ch != " "
+                    and char_width(last_ch) == 2):
+                out[-1] = (" ", DEFAULT)
+        # Fix the start: if the first cell is a wide continuation (its first
+        # half was at index -1, dropped by the slice), drop it too.
+        if out and is_wide_continuation(out[0][0]):
+            out[0] = (" ", DEFAULT)
+        return out
 
     def resize(self, cols: int, rows: int) -> None:
         cols, rows = max(10, cols), max(4, rows)
@@ -375,6 +483,10 @@ class Screen:
     def row_spans(self, y: int, cursor_x: Optional[int] = None) -> list[tuple[str, Style]]:
         spans: list[tuple[str, Style]] = []
         for x, (ch, st) in enumerate(self.grid[y]):
+            # Phase 14 Part 3: skip wide-char continuation cells — the wide
+            # char itself was already emitted in the previous cell.
+            if is_wide_continuation(ch):
+                continue
             if x == cursor_x:
                 st = (st[0], st[1], st[2] ^ REV)
             if spans and spans[-1][1] == st:
@@ -387,6 +499,8 @@ class Screen:
     def spans_of_row(row: list) -> list[tuple[str, Style]]:
         out: list[tuple[str, Style]] = []
         for ch, st in row:
+            if is_wide_continuation(ch):
+                continue
             if out and out[-1][1] == st:
                 out[-1] = (out[-1][0] + ch, st)
             else:
@@ -396,7 +510,11 @@ class Screen:
     def text(self) -> str:
         rows = [] if self.alt_active else [r for r in self.scrollback]
         rows += self.grid
-        lines = ["".join(ch for ch, _ in r).rstrip() for r in rows]
+        # Phase 14 Part 3: strip continuation cells so copy/paste gives just the
+        # wide char, no gap. Combining marks are already merged into their base
+        # cell's string by `_put`, so they ride along here.
+        lines = ["".join(ch for ch, _ in r if not is_wide_continuation(ch)).rstrip()
+                 for r in rows]
         while lines and not lines[-1]:
             lines.pop()
         return "\n".join(lines)
