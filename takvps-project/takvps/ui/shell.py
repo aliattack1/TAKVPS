@@ -349,15 +349,20 @@ class Shell:
                 i = int(e.control.selected_index)
                 if i < BOTTOM_SLOTS:
                     self._select(i)
-                else:                               # "More" opens the full list
-                    e.control.selected_index = min(self.index, BOTTOM_SLOTS)
-                    p.show_drawer()
+                else:                               # "Settings" navigates to settings + opens drawer
+                    # First navigate to settings page
+                    self.select_key("settings")
+                    # Then open the drawer so other pages are reachable too
+                    try:
+                        p.show_drawer()
+                    except Exception:  # noqa: BLE001
+                        pass
 
             p.navigation_bar = ft.NavigationBar(
                 selected_index=min(self.index, BOTTOM_SLOTS),
                 destinations=[ft.NavigationBarDestination(icon=d.icon, label=d.label)
                               for d in self.dests[:BOTTOM_SLOTS]] +
-                             [ft.NavigationBarDestination(icon=ft.Icons.MENU, label="More")],
+                             [ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")],
                 on_change=bar_pick)
             p.drawer = ft.NavigationDrawer(
                 selected_index=self.index,
