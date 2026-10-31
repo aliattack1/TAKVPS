@@ -114,6 +114,15 @@ class AppContext:
             pass
         if self.transfers_view:
             self.transfers_view.refresh()
+        # Phase 15: tick the file manager's transfer status bar.
+        # The file manager lives in the FilesState; we find it via page_hooks
+        # or just call a ctx-stored callback.
+        cb = getattr(self, "_files_transfer_tick", None)
+        if cb:
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _monitor_update(self, m) -> None:
         if self.monitor_view:

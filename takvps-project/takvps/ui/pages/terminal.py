@@ -679,7 +679,7 @@ class TerminalView:
                 ft.IconButton(ft.Icons.CONTENT_PASTE, tooltip="Paste", width=44, height=44,
                               on_click=lambda _: self.page.run_task(ctl.paste)),
                 ft.IconButton(ft.Icons.COPY, tooltip="Copy output", width=44, height=44,
-                              on_click=lambda _: self.page.run_task(ctl.copy_output)),
+                              on_click=lambda _: self._open_copy_dialog()),
                 ft.IconButton(ft.Icons.SMART_TOY, tooltip="Ask AI about this output", width=44, height=44,
                               on_click=lambda _: ctl.ask_ai_about_output()),
                 ft.IconButton(ft.Icons.HUB, tooltip="Persistent sessions (tmux)", width=44, height=44,
@@ -832,6 +832,87 @@ class TerminalView:
         self._seen = scr.scrolled_total
         self._layout()
         self.render(update=False)
+
+    def _open_copy_dialog(self) -> None:
+        """Copy terminal output: either all of it, or a selected line range."""
+        s = self.ctl.session
+        if s is None:
+            return
+        all_text = s.screen.text()
+        lines = all_text.splitlines()
+        total = len(lines)
+
+        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True, tight=True)
+        col.controls.append(ft.Text(f"{total} line(s) in the terminal output.", size=12, opacity=0.7))
+
+        # Option 1: Copy all
+        async def copy_all(_=None) -> None:
+            self.page.pop_dialog()
+            await self.ctl.copy_text(all_text)
+
+        col.controls.append(ft.FilledButton("Copy all output", icon=ft.Icons.CONTENT_COPY,
+                                             on_click=lambda _: self.page.run_task(copy_all)))
+
+        # Option 2: Copy a range (from line X to line Y)
+        if total > 1:
+            col.controls.append(ft.Divider(height=1))
+            col.controls.append(ft.Text("Or copy a range:", size=12, weight=ft.FontWeight.W_600))
+            from_field = ft.TextField(label="From line", value="1", width=100,
+                                       keyboard_type=ft.KeyboardType.NUMBER, dense=True)
+            to_field = ft.TextField(label="To line", value=str(total), width=100,
+                                     keyboard_type=ft.KeyboardType.NUMBER, dense=True)
+            preview = ft.Text("", size=11, font_family="monospace", no_wrap=False, opacity=0.7)
+
+            def update_preview(_=None) -> None:
+                try:
+                    lo = max(1, int(from_field.value or "1"))
+                    hi = min(total, int(to_field.value or str(total)))
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    snippet = "\n".join(lines[lo-1:hi])
+                    preview.value = snippet[:300] + ("…" if len(snippet) > 300 else "")
+                except (ValueError, TypeError):
+                    preview.value = "Enter valid line numbers."
+                self.page.update()
+
+            from_field.on_change = update_preview
+            to_field.on_change = update_preview
+
+            async def copy_range(_=None) -> None:
+                try:
+                    lo = max(1, int(from_field.value or "1"))
+                    hi = min(total, int(to_field.value or str(total)))
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    snippet = "\n".join(lines[lo-1:hi])
+                except (ValueError, TypeError):
+                    toast(self.page, "Enter valid line numbers.", error=True)
+                    return
+                self.page.pop_dialog()
+                await self.ctl.copy_text(snippet)
+
+            col.controls.append(ft.Row([from_field, ft.Text("–"), to_field], spacing=8))
+            col.controls.append(preview)
+            col.controls.append(ft.FilledTonalButton("Copy range", icon=ft.Icons.CONTENT_COPY,
+                                                      on_click=lambda _: self.page.run_task(copy_range)))
+
+        # Option 3: Show full output in a selectable text (for manual selection)
+        col.controls.append(ft.Divider(height=1))
+        col.controls.append(ft.Text("Or select manually below:", size=12, weight=ft.FontWeight.W_600))
+        selectable = ft.Text(all_text[:5000] + ("…" if len(all_text) > 5000 else ""),
+                               font_family="monospace", size=10, selectable=True, no_wrap=False)
+        col.controls.append(ft.Container(
+            content=selectable, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            padding=8, border_radius=8, height=200))
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Copy terminal output"), modal=True,
+            content=ft.Container(width=400, height=450, content=col),
+            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
+        self.page.show_dialog(dlg)
+        # Initial preview update
+        if total > 1:
+            update_preview()
 
     def _scroll_text(self, row: list) -> ft.Control:
         text = ft.Text(spans=[_span(t, st) for t, st in Screen.spans_of_row(row)],
