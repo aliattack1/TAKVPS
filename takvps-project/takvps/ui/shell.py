@@ -263,6 +263,7 @@ class Shell:
     def _show_help(self, text: str) -> None:
         """Phase 15 (G2): show a help dialog for the current page."""
         dlg = ft.AlertDialog(
+            scrollable=True,
             title=ft.Text("Help"), modal=True,
             content=ft.Container(width=380, content=ft.Column([
                 ft.Text(text, size=13, selectable=True),
