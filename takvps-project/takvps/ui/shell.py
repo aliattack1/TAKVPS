@@ -52,9 +52,11 @@ from .pages.proxy import proxy_page
 from .theme import PHONE_MAX_WIDTH, SPACE
 
 LIVE_KEYS = ("servers", "overview", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "tunnels", "diskusage", "health", "databases")   # rebuilt on connection events
-BOTTOM_SLOTS = 4                                 # phone bottom bar: 4 pages + "More" (Phase 13: was 3, now includes Tools)
+BOTTOM_SLOTS = 4
 PANEL_WIDTH = 400
 FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings")
+# Phase 18: pages that show a badge count (key → count function name on ctx)
+BADGE_KEYS = {"alerts": "_alert_count", "activity": "_activity_count"}
 
 
 @dataclass
