@@ -311,7 +311,7 @@ class Shell:
                     ink=True, on_click=lambda _, i=i: self._select(i),
                     padding=ft.Padding.symmetric(horizontal=12, vertical=10),
                     bgcolor=ft.Colors.SECONDARY_CONTAINER if is_sel else None,
-                    border_radius=theme.RADIUS,
+                    border_radius=RADIUS,
                     content=ft.Column([
                         ft.Icon(d.icon, size=22,
                                 color=ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT),
