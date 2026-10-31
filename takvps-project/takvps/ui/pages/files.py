@@ -51,6 +51,8 @@ class FileBrowser:
                                          bgcolor=ft.Colors.SECONDARY_CONTAINER)
         self.transfer_progress = ft.ProgressBar(visible=False, height=6)
         self.transfer_label = ft.Text("", size=11, no_wrap=True, opacity=0.8)
+        self.bookmark_bar = ft.Container(visible=False, padding=ft.Padding.symmetric(horizontal=theme.SPACE, vertical=2),
+                                         bgcolor=ft.Colors.TERTIARY_CONTAINER)
         self.crumbs = ft.Row(scroll=ft.ScrollMode.AUTO, auto_scroll=True, spacing=0)
         self.search = ft.TextField(hint_text="Filter this folder", dense=True, visible=False,
                                    prefix_icon=ft.Icons.SEARCH, on_change=self._on_query)
@@ -64,6 +66,7 @@ class FileBrowser:
             [self.progress, ft.Container(self.crumbs, padding=ft.Padding.symmetric(horizontal=4)),
              self.toolbar, ft.Container(self.search, padding=ft.Padding.symmetric(horizontal=theme.SPACE)),
              self.transfer_bar, self.transfer_progress, self.transfer_label,
+             self.bookmark_bar,
              self.paste_bar, self.list, self.sel_bar], expand=True, spacing=0)
         self._render()
         if ctx.ssh.status.value == "connected":
@@ -165,6 +168,7 @@ class FileBrowser:
     def _render(self) -> None:
         s = self.s
         self.progress.visible = self.loading
+        self._render_bookmarks()
         # toolbar
         sort_items = [ft.PopupMenuItem(
             content=ft.Text(label + ("  ✓" if s.files_sort == key else "")),
@@ -184,6 +188,7 @@ class FileBrowser:
                 ft.PopupMenuItem(content=ft.Text("New file"), icon=ft.Icons.NOTE_ADD,
                                  on_click=lambda _: self._go(self.new_file))]),
             self._icon_btn(ft.Icons.UPLOAD, "Upload", lambda _: self._go(self.upload)),
+            self._icon_btn(ft.Icons.STAR, "Bookmark this folder", lambda _: self._toggle_bookmark()),
             self._icon_btn(ft.Icons.DELETE_SWEEP, "Recycle bin", lambda _: self._go(self.open_recycle_bin)),
             self._icon_btn(ft.Icons.SWAP_VERT, "Transfers", lambda _: open_transfers(self.ctx)),
         ]
@@ -312,6 +317,39 @@ class FileBrowser:
         self.s.files_hidden = not self.s.files_hidden
         self.ctx.store.save()
         self._refresh_ui()
+
+    # ------------------------------------------------------------ Phase 17: bookmarks
+    def _toggle_bookmark(self) -> None:
+        """Bookmark/unbookmark the current folder."""
+        path = self.cwd
+        bms = list(self.s.file_bookmarks)
+        if path in bms:
+            bms.remove(path)
+            toast(self.page, f"Removed bookmark: {path}")
+        else:
+            bms.append(path)
+            toast(self.page, f"Bookmarked: {path}")
+        self.s.file_bookmarks = bms
+        self.ctx.store.save()
+        self._render_bookmarks()
+        self.page.update()
+
+    def _render_bookmarks(self) -> None:
+        """Render the bookmark bar with starred folders."""
+        bms = list(self.s.file_bookmarks)
+        if not bms or not self._connected():
+            self.bookmark_bar.visible = False
+            return
+        chips: list[ft.Control] = [ft.Icon(ft.Icons.STAR, size=14, opacity=0.7)]
+        for path in bms[:15]:
+            name = path.rsplit("/", 1)[-1] or path
+            chips.append(ft.Container(
+                ink=True, on_click=lambda _, p=path: self._go(self.load, p),
+                padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                border_radius=12, bgcolor=ft.Colors.PRIMARY_CONTAINER,
+                content=ft.Text(name, size=10, no_wrap=True)))
+        self.bookmark_bar.visible = True
+        self.bookmark_bar.content = ft.Row(chips, spacing=4, scroll=ft.ScrollMode.AUTO)
 
     # ------------------------------------------------------------ selection / clipboard
     def _click(self, e: RemoteEntry) -> None:
