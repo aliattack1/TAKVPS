@@ -49,7 +49,7 @@ from .pages.users import users_page
 from .pages.wireguard import wireguard_page
 from .pages.k8s import k8s_page
 from .pages.proxy import proxy_page
-from .theme import PHONE_MAX_WIDTH, SPACE
+from .theme import PHONE_MAX_WIDTH, RADIUS, SPACE
 
 LIVE_KEYS = ("servers", "overview", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "tunnels", "diskusage", "health", "databases")   # rebuilt on connection events
 BOTTOM_SLOTS = 4
