@@ -39,8 +39,16 @@ SCROLL_BOTTOM_TOLERANCE_PX = 60
 def _is_mobile() -> bool:
     """Detect if we're on a mobile platform (Android/iOS)."""
     import os
-    return os.environ.get("FLET_PLATFORM") in ("android", "ios") or \
-           "android" in os.environ.get("FLET_APP_STORAGE_DATA", "").lower()
+    # Check multiple indicators since the env var isn't always set.
+    storage = os.environ.get("FLET_APP_STORAGE_DATA", "").lower()
+    if "android" in storage or "ios" in storage:
+        return True
+    if os.environ.get("FLET_PLATFORM") in ("android", "ios"):
+        return True
+    # On packaged Android apps, the data dir path contains the package name.
+    if "dev.takvps" in storage:
+        return True
+    return False
 
 
 def _span(text: str, style: tuple) -> ft.TextSpan:
@@ -409,6 +417,13 @@ class TerminalController:
         self.page.on_keyboard_event = self.on_key if visible else None
         if not visible:
             self.view = None
+            # Blur the hidden input field when leaving the terminal page
+            # so the mobile keyboard doesn't stay open.
+            try:
+                if hasattr(self, "input") and self.input:
+                    self.input.blur()
+            except Exception:  # noqa: BLE001
+                pass
         elif self.view:
             # Re-focus the output container so keyboard events are captured
             # immediately on page switch. The output Container has on_tap_down

@@ -51,7 +51,7 @@ from .pages.k8s import k8s_page
 from .pages.proxy import proxy_page
 from .theme import PHONE_MAX_WIDTH, RADIUS, SPACE
 
-LIVE_KEYS = ("servers", "overview", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "tunnels", "diskusage", "health", "databases")   # rebuilt on connection events
+LIVE_KEYS = ("servers", "overview", "monitor", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "quick")   # rebuilt on connection events
 BOTTOM_SLOTS = 4
 PANEL_WIDTH = 400
 FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings", "files", "terminal",
@@ -90,39 +90,42 @@ class Shell:
 
     def _destinations(self) -> list[Dest]:
         c, I, P = self.ctx, ft.Icons, placeholder
+        from services.i18n import translate, is_rtl
+        lang = c.store.data.language
+        _t = lambda s: translate(s, lang)     # noqa: E731
         reg = {
-            "overview": Dest("overview", "Overview", I.DASHBOARD, lambda: overview_page(c)),
-            "monitor": Dest("monitor", "Monitor", I.MONITOR_HEART, lambda: monitor_page(c)),
-            "files": Dest("files", "Files", I.FOLDER, lambda: files_page(c)),
-            "editor": Dest("editor", "Editor", I.EDIT_NOTE, lambda: c.editor.build()),
-            "snippets": Dest("snippets", "Commands", I.BOLT, lambda: snippets_page(c)),
-            "terminal": Dest("terminal", "Terminal", I.TERMINAL, lambda: c.terminal.build()),
-            "servers": Dest("servers", "Servers", I.DNS, lambda: connections_page(c)),
-            "services": Dest("services", "Services", I.SETTINGS_SUGGEST, lambda: services_page(c)),
-            "cron": Dest("cron", "Cron", I.SCHEDULE, lambda: cron_page(c)),
-            "packages": Dest("packages", "Packages", I.SYSTEM_UPDATE, lambda: packages_page(c)),
-            "docker": Dest("docker", "Docker", I.VIEW_IN_AR, lambda: docker_page(c)),
-            "nginx": Dest("nginx", "Nginx", I.LANGUAGE, lambda: nginx_page(c)),
-            "logs": Dest("logs", "Logs", I.ARTICLE, lambda: logs_page(c)),
-            "firewall": Dest("firewall", "Firewall", I.SHIELD, lambda: firewall_page(c)),
-            "processes": Dest("processes", "Processes", I.MEMORY, lambda: processes_page(c)),
-            "network": Dest("network", "Network", I.LAN, lambda: network_page(c)),
-            "users": Dest("users", "Users & keys", I.GROUP, lambda: users_page(c)),
-            "quick": Dest("quick", "Quick actions", I.FLASH_ON, lambda: quick_page(c)),
-            "activity": Dest("activity", "Activity", I.HISTORY, lambda: activity_page(c)),
-            "fleet": Dest("fleet", "All servers", I.DASHBOARD_CUSTOMIZE, lambda: fleet_page(c)),
-            "backups": Dest("backups", "Backups", I.BACKUP, lambda: backups_page(c)),
-            "alerts": Dest("alerts", "Alerts", I.NOTIFICATIONS, lambda: alerts_page(c)),
-            "health": Dest("health", "Health score", I.HEALTH_AND_SAFETY, lambda: health_page(c)),
-            "diskusage": Dest("diskusage", "Disk usage", I.PIE_CHART, lambda: diskusage_page(c)),
-            "databases": Dest("databases", "Databases", I.STORAGE, lambda: databases_page(c)),
-            "tunnels": Dest("tunnels", "SSH tunnels", I.SWAP_HORIZ, lambda: tunnels_page(c)),
-            "envedit": Dest("envedit", ".env editor", I.KEY, lambda: envedit_page(c)),
-            "wireguard": Dest("wireguard", "WireGuard", I.VPN_LOCK, lambda: wireguard_page(c)),
-            "k8s": Dest("k8s", "Kubernetes", I.CLOUD, lambda: k8s_page(c)),
-            "proxy": Dest("proxy", "Reverse Proxy", I.LAN, lambda: proxy_page(c)),
-            "tools": Dest("tools", "Tools", I.APPS, lambda: tools_page(c)),
-            "settings": Dest("settings", "Settings", I.SETTINGS, lambda: settings_page(c)),
+            "overview": Dest("overview", _t("Overview"), I.DASHBOARD, lambda: overview_page(c)),
+            "monitor": Dest("monitor", _t("Monitor"), I.MONITOR_HEART, lambda: monitor_page(c)),
+            "files": Dest("files", _t("Files"), I.FOLDER, lambda: files_page(c)),
+            "editor": Dest("editor", _t("Editor"), I.EDIT_NOTE, lambda: c.editor.build()),
+            "snippets": Dest("snippets", _t("Commands"), I.BOLT, lambda: snippets_page(c)),
+            "terminal": Dest("terminal", _t("Terminal"), I.TERMINAL, lambda: c.terminal.build()),
+            "servers": Dest("servers", _t("Servers"), I.DNS, lambda: connections_page(c)),
+            "services": Dest("services", _t("Services"), I.SETTINGS_SUGGEST, lambda: services_page(c)),
+            "cron": Dest("cron", _t("Cron"), I.SCHEDULE, lambda: cron_page(c)),
+            "packages": Dest("packages", _t("Packages"), I.SYSTEM_UPDATE, lambda: packages_page(c)),
+            "docker": Dest("docker", _t("Docker"), I.VIEW_IN_AR, lambda: docker_page(c)),
+            "nginx": Dest("nginx", _t("Nginx"), I.LANGUAGE, lambda: nginx_page(c)),
+            "logs": Dest("logs", _t("Logs"), I.ARTICLE, lambda: logs_page(c)),
+            "firewall": Dest("firewall", _t("Firewall"), I.SHIELD, lambda: firewall_page(c)),
+            "processes": Dest("processes", _t("Processes"), I.MEMORY, lambda: processes_page(c)),
+            "network": Dest("network", _t("Network"), I.LAN, lambda: network_page(c)),
+            "users": Dest("users", _t("Users & keys"), I.GROUP, lambda: users_page(c)),
+            "quick": Dest("quick", _t("Quick actions"), I.FLASH_ON, lambda: quick_page(c)),
+            "activity": Dest("activity", _t("Activity"), I.HISTORY, lambda: activity_page(c)),
+            "fleet": Dest("fleet", _t("All servers"), I.DASHBOARD_CUSTOMIZE, lambda: fleet_page(c)),
+            "backups": Dest("backups", _t("Backups"), I.BACKUP, lambda: backups_page(c)),
+            "alerts": Dest("alerts", _t("Alerts"), I.NOTIFICATIONS, lambda: alerts_page(c)),
+            "health": Dest("health", _t("Health score"), I.HEALTH_AND_SAFETY, lambda: health_page(c)),
+            "diskusage": Dest("diskusage", _t("Disk usage"), I.PIE_CHART, lambda: diskusage_page(c)),
+            "databases": Dest("databases", _t("Databases"), I.STORAGE, lambda: databases_page(c)),
+            "tunnels": Dest("tunnels", _t("SSH tunnels"), I.SWAP_HORIZ, lambda: tunnels_page(c)),
+            "envedit": Dest("envedit", _t(".env editor"), I.KEY, lambda: envedit_page(c)),
+            "wireguard": Dest("wireguard", _t("WireGuard"), I.VPN_LOCK, lambda: wireguard_page(c)),
+            "k8s": Dest("k8s", _t("Kubernetes"), I.CLOUD, lambda: k8s_page(c)),
+            "proxy": Dest("proxy", _t("Reverse Proxy"), I.LAN, lambda: proxy_page(c)),
+            "tools": Dest("tools", _t("Tools"), I.APPS, lambda: tools_page(c)),
+            "settings": Dest("settings", _t("Settings"), I.SETTINGS, lambda: settings_page(c)),
         }
         saved = list(c.store.data.nav_order)
         if "monitor" not in saved:                      # migrate older settings
