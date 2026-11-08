@@ -12,4 +12,8 @@ dependencies = [
 
 [tool.flet]
 org = "dev.takvps"
-product = "TAKVPS"
+product = "takvps"
+
+[tool.flet.android]
+min_sdk_version = 21
+target_sdk_version = 34

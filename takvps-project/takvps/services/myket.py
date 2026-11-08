@@ -7,7 +7,7 @@ This module provides the URI schemes and a launcher that works on Android.
 from __future__ import annotations
 
 # The app's package name on Myket.
-APP_PACKAGE = "dev.takvps.TAKVPS"
+APP_PACKAGE = "dev.takvps.takvps"
 
 # Myket intent URI schemes.
 CHECK_UPDATE = f"myket://check-update?id={APP_PACKAGE}"
