@@ -9,6 +9,14 @@ import flet as ft
 from ..theme import MIN_TAP, RADIUS, SPACE
 
 
+def safe_update(page) -> None:
+    """Safely update the page. Does nothing if the page is not ready."""
+    try:
+        page.update()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _safe_pop(page: ft.Page) -> None:
     """Safely pop the top dialog. Does nothing if there's no dialog on the stack."""
     try:

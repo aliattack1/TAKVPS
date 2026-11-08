@@ -191,7 +191,7 @@ class ChatController:
                         cmd, sudo = extract_command(call)
                         if not cmd:
                             continue
-                        self._note(f"Step {steps}/{self.s.ai_step_limit}: {cmd.splitlines()[0][:80]}")
+                        self._note(f"Step {steps}/{self.s.ai_step_limit}: {(cmd.splitlines()[0][:80] if cmd.splitlines() else cmd[:80])}")
                         if not await self.gate(cmd, auto_safe=self.mode == "agent"):
                             declined = "The user declined to run this command."
                             self._add(Msg("result", declined, cmd=cmd, exit=None, ai=True))
@@ -224,7 +224,7 @@ class ChatController:
                 if steps > self.s.ai_step_limit:
                     self._note(f"Stopped: reached the {self.s.ai_step_limit}-step limit.")
                     break
-                self._note(f"Step {steps}/{self.s.ai_step_limit}: {cmd.splitlines()[0][:80]}")
+                self._note(f"Step {steps}/{self.s.ai_step_limit}: {(cmd.splitlines()[0][:80] if cmd.splitlines() else cmd[:80])}")
                 if not await self.gate(cmd, auto_safe=self.mode == "agent"):
                     self._add(Msg("result", "The user declined to run this command.", cmd=cmd, exit=None, ai=True))
                     break

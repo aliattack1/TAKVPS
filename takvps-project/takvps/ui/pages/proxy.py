@@ -137,10 +137,12 @@ class ProxyView:
     async def _copy(self, field: ft.TextField) -> None:
         text = field.value or ""
         try:
-            clip = ft.Clipboard()
-            self.page.services.append(clip)
-            self.page.update()
-            await clip.set(text)
+            # Reuse a cached clipboard if possible
+            if not hasattr(self, '_clip'):
+                self._clip = ft.Clipboard()
+                self.page.services.append(self._clip)
+                self.page.update()
+            await self._clip.set(text)
             toast(self.page, "Copied to clipboard.")
         except Exception:
             toast(self.page, "Couldn't access the clipboard.", error=True)

@@ -304,10 +304,12 @@ def _export_bundle(ctx: AppContext) -> None:
 
         async def copy_blob(_) -> None:
             try:
-                clip = ft.Clipboard()
-                page.services.append(clip)
-                page.update()
-                await clip.set(blob)
+                # Reuse a cached clipboard if possible
+                if not hasattr(ctx, '_clip'):
+                    ctx._clip = ft.Clipboard()
+                    page.services.append(ctx._clip)
+                    page.update()
+                await ctx._clip.set(blob)
                 toast(page, "Bundle copied to clipboard.")
             except Exception:  # noqa: BLE001
                 toast(page, "Couldn't access the clipboard.", error=True)

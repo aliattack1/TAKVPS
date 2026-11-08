@@ -83,6 +83,14 @@ async def _show_tour(ctx) -> None:
 async def main(page: ft.Page) -> None:
     page.title = "TAKVPS"
     page.padding = 0
+    # Monkey-patch pop_dialog to be safe (don't crash on empty stack)
+    _orig_pop = page.pop_dialog
+    def _safe_pop_dialog():
+        try:
+            _orig_pop()
+        except Exception:
+            pass
+    page.pop_dialog = _safe_pop_dialog
     # Set reasonable default window size on desktop.
     try:
         page.window.width = 1000

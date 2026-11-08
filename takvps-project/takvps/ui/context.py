@@ -322,6 +322,18 @@ class AppContext:
         except OSError:
             pass
 
+    async def safe_run(self, cmd: str, timeout: float = 30, sudo: bool = False,
+                         input_text: str = None) -> "RunResult":
+        """Run a command safely — catches TakError and returns a fake result with the error."""
+        try:
+            return await self.ssh.run(cmd, timeout=timeout, sudo=sudo,
+                                      sudo_password=getattr(self, "_sudo_pw", None) if sudo else None,
+                                      input_text=input_text)
+        except TakError as e:
+            # Return a fake result with the error message
+            from core.ssh_client import RunResult
+            return RunResult(stdout="", stderr=e.message, exit_code=-1)
+
     async def write_privileged(self, path: str, data: bytes, mode: Optional[int] = None,
                                owner: str = "root", group: str = "root") -> None:
         """Write a root-owned file: upload to /tmp, then `sudo install` it into place."""

@@ -77,7 +77,7 @@ def snippets_page(ctx: AppContext) -> ft.Control:
             content=ft.Row([
                 ft.Icon(_icon(s.icon), color=s.color),
                 ft.Column([ft.Text(s.name, weight=ft.FontWeight.W_600, no_wrap=True),
-                           ft.Text(s.command.strip().splitlines()[0][:60], size=11, opacity=0.7, no_wrap=True,
+                           ft.Text((s.command.strip().splitlines()[0][:60] if s.command.strip().splitlines() else ""), size=11, opacity=0.7, no_wrap=True,
                                    font_family="monospace"),
                            ft.Row(tags, spacing=4, wrap=True)], spacing=2, expand=True),
                 ft.IconButton(ft.Icons.PLAY_ARROW, tooltip="Run", disabled=not connected, width=44, height=44,

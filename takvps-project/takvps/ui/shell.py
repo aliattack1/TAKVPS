@@ -251,6 +251,10 @@ class Shell:
                 content=ft.Container(width=w, height=h, content=view)))
 
     def _close_panel(self) -> None:
+        # Cancel AI chat streaming if active
+        if self.panel == "chat" and self.ctx.chat and self.ctx.chat.task:
+            if not self.ctx.chat.task.done():
+                self.ctx.chat.task.cancel()
         self.panel = None
         self.render()
 
