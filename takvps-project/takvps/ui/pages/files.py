@@ -691,7 +691,11 @@ class FileBrowser:
             return
         files = [e for e in entries if not e.is_dir]
         folders = [e for e in entries if e.is_dir]
-        dest = resolve_download_dir(self.s)
+        try:
+            dest = resolve_download_dir(self.s)
+        except Exception as e:  # noqa: BLE001
+            toast(self.page, f"Can't access download folder: {e}", error=True)
+            return
         # Single-file fast path: keep the existing simple queue path.
         if not folders:
             for e in files:
