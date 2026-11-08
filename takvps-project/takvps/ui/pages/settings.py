@@ -317,7 +317,7 @@ def _export_bundle(ctx: AppContext) -> None:
         page.show_dialog(ft.AlertDialog(
             scrollable=True,
             title=ft.Text("Export bundle"), modal=True,
-            content=ft.Container(width=420, content=ft.Column([
+            content=ft.Container(width=min(420, (page.width or 400) - 32), content=ft.Column([
                 ft.Text(f"Encrypted bundle ({len(blob):,} chars). Copy this text and save it "
                          "somewhere safe — it contains all your decrypted secrets, encrypted "
                          "with your passphrase.", size=12, opacity=0.7),
@@ -404,7 +404,7 @@ def _ask_passphrase(ctx: AppContext, title: str, on_ok, extra_content: ft.Contro
     page.show_dialog(ft.AlertDialog(
         scrollable=True,
         title=ft.Text(title), modal=True,
-        content=ft.Container(width=380, content=ft.Column(col_controls, tight=True, spacing=8)),
+        content=ft.Container(width=min(380, (page.width or 400) - 32), content=ft.Column(col_controls, tight=True, spacing=8)),
         actions=[
             ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
             ft.FilledButton("Continue", on_click=lambda _: page.run_task(confirm)),

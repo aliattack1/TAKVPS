@@ -137,7 +137,7 @@ class FileBrowser:
         if not self._connected():
             self._refresh_ui()
             return
-        target = path or self.st.path or self.ctx.ssh.home
+        target = path or self.st.path or (self.ctx.ssh.home if self._connected() else "/")
         self._gen += 1
         gen = self._gen
         self.loading = True
@@ -519,7 +519,7 @@ class FileBrowser:
 
     async def _recycle_now(self, entries: list[RemoteEntry]) -> None:
         """Move the entries into the recycle bin with a sidecar metadata file each."""
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         try:
             await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
         except TakError as e:
@@ -561,7 +561,7 @@ class FileBrowser:
         if not self._connected():
             toast(self.page, "Not connected.", error=True)
             return
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         try:
             await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
             r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
@@ -572,7 +572,7 @@ class FileBrowser:
         self._render_recycle_bin_dialog(entries)
 
     def _render_recycle_bin_dialog(self, entries: list[RB.BinEntry]) -> None:
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
         if not entries:
             col.controls.append(ft.Text("The Recycle Bin is empty.", size=13, opacity=0.7))
@@ -601,7 +601,7 @@ class FileBrowser:
         self.page.show_dialog(dlg)
 
     async def _restore_entry(self, e: RB.BinEntry) -> None:
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         # Make sure the original parent dir exists (the user might have deleted
         # the folder it lived in too).
         try:
@@ -627,7 +627,7 @@ class FileBrowser:
         self._render_recycle_bin_dialog(entries)
 
     async def _delete_bin_entry(self, e: RB.BinEntry) -> None:
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         try:
             await self.ctx.ssh.run(RB.delete_entry_command(home, e.name, e.is_dir), timeout=30)
         except TakError as ex:
@@ -643,7 +643,7 @@ class FileBrowser:
         self._render_recycle_bin_dialog(entries)
 
     async def _empty_bin(self) -> None:
-        home = self.ctx.ssh.home
+        home = self.ctx.ssh.home if self._connected() else "/"
         if not await self.ctx.safe_confirm("Empty Recycle Bin",
                                           "Permanently delete everything in the bin? This cannot be undone."):
             return

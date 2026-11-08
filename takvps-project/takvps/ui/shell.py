@@ -300,7 +300,7 @@ class Shell:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text("Help"), modal=True,
-            content=ft.Container(width=380, content=ft.Column([
+            content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Column([
                 ft.Text(text, size=13, selectable=True),
             ], tight=True, scroll=ft.ScrollMode.AUTO)),
             actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])

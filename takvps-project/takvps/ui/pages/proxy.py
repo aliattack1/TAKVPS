@@ -118,7 +118,7 @@ class ProxyView:
             gen()
             self.page.show_dialog(ft.AlertDialog(
                                 title=ft.Text(f"Caddy: {label}"), modal=True, scrollable=True,
-                content=ft.Container(width=400, content=ft.Column(
+                content=ft.Container(width=min(400, (page.width or 400) - 32), content=ft.Column(
                     [domain_field] + extra + [result], tight=True, spacing=8)),
                 actions=[
                     ft.TextButton("Copy", on_click=lambda _: self.page.run_task(self._copy, result)),

@@ -307,7 +307,7 @@ class TerminalController:
         self.page.show_dialog(ft.AlertDialog(
             scrollable=True,
             title=ft.Text(f"Command history ({len(self.cmd_history)})"), modal=True,
-            content=ft.Container(width=400, height=min(350, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(350, (page.height or 600) - 200), content=col),
             actions=[ft.TextButton("Clear history", on_click=lambda _: (setattr(self, "cmd_history", []), setattr(self, "cmd_history_idx", -1), self.page.pop_dialog())),
                      ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]))
 
@@ -1046,7 +1046,7 @@ class TerminalView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text("Copy terminal output"), modal=True,
-            content=ft.Container(width=400, height=min(450, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(450, (page.height or 600) - 200), content=col),
             actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
         # Initial preview update
@@ -1099,7 +1099,7 @@ class TerminalView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text("Send to AI?", modal=True),
-            content=ft.Container(width=400, content=ft.Column([
+            content=ft.Container(width=min(400, (self.page.width or 400) - 32), content=ft.Column([
                 ft.Text("Line you pressed:", size=11, opacity=0.7),
                 ft.Text(row_text[:200], selectable=True, no_wrap=False, font_family="monospace", size=12),
             ], tight=True)),

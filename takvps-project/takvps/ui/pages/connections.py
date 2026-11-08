@@ -207,7 +207,7 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text("Generate SSH key pair"), modal=True,
-            content=ft.Container(width=420, content=ft.Column([
+            content=ft.Container(width=min(420, (page.width or 400) - 32), content=ft.Column([
                 ft.Text("Generates a new key pair in OpenSSH format. The private key "
                          "will fill the connection editor's key field; the public key "
                          "below must be installed on the server before you can connect.",
@@ -248,7 +248,7 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         from services.users import validate_new_key, parse_authorized_keys
         from core.errors import TakError
         # Read the current authorized_keys for the logged-in user.
-        home = ctx.ssh.home
+        home = ctx.ssh.home if ctx.ssh.status.value == "connected" else "/"
         auth_file = f"{home.rstrip('/')}/.ssh/authorized_keys"
         try:
             r = await ctx.ssh.run(f"cat {auth_file} 2>/dev/null || true", timeout=10)
