@@ -7,7 +7,7 @@ from services.ai.chat import MODES
 from storage.settings import default_download_dir
 from storage.vault import VaultError
 from .. import theme
-from ..components.common import toast
+from ..components.common import confirm, toast
 from ..context import AppContext
 from .chat import open_profiles
 
@@ -273,7 +273,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton("App page", icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v{s.__dict__.get('version', '1.0.2')} · Client-only SSH/VPS manager",
+        ft.Text(f"TAKVPS v1.0.2 · Client-only SSH/VPS manager",
                 size=11, opacity=0.5),
     ])
 
@@ -297,8 +297,8 @@ def _export_bundle(ctx: AppContext) -> None:
         except Exception as e:  # noqa: BLE001
             toast(page, f"Export failed: {e}", error=True)
             return
-        page.pop_dialog()
-        # Show the blob in a selectable text field + a copy button.
+        # The passphrase dialog was already popped by _ask_passphrase's confirm().
+        # Show the result in a NEW dialog.
         field = ft.TextField(value=blob, multiline=True, min_lines=6, max_lines=12,
                               border_radius=8, text_size=10, font_family="monospace")
 
@@ -364,8 +364,11 @@ def _import_bundle(ctx: AppContext) -> None:
         except Exception as e:  # noqa: BLE001
             toast(page, f"Import failed: {e}", error=True)
             return
-        page.pop_dialog()
-        page.pop_dialog()     # close the passphrase dialog too
+        # Only pop if there's a dialog to pop (safe_confirm may have already been popped)
+        try:
+            page.pop_dialog()
+        except Exception:
+            pass
         parts = [f"{v} {k}" for k, v in counts.items() if v]
         toast(page, f"Imported: {' · '.join(parts)}")
         ctx.refresh_ui()
@@ -390,7 +393,10 @@ def _ask_passphrase(ctx: AppContext, title: str, on_ok, extra_content: ft.Contro
             toast(page, "Passphrase must be at least 4 characters.", error=True)
             return
         page.pop_dialog()
-        await on_ok(pw)
+        try:
+            await on_ok(pw)
+        except Exception as e:  # noqa: BLE001
+            toast(page, f"Error: {e}", error=True)
 
     pw_field.on_submit = confirm
     page.show_dialog(ft.AlertDialog(

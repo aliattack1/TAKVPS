@@ -9,6 +9,14 @@ import flet as ft
 from ..theme import MIN_TAP, RADIUS, SPACE
 
 
+def _safe_pop(page: ft.Page) -> None:
+    """Safely pop the top dialog. Does nothing if there's no dialog on the stack."""
+    try:
+        page.pop_dialog()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def toast(page: ft.Page, text: str, error: bool = False) -> None:
     page.show_dialog(ft.SnackBar(
         ft.Text(text), bgcolor=ft.Colors.ERROR_CONTAINER if error else None))
@@ -54,7 +62,7 @@ def confirm(page: ft.Page, title: str, body: str, on_yes: Callable[[], Awaitable
         page.update()
 
     async def yes(_):
-        page.pop_dialog()
+        _safe_pop(page)
         res = on_yes()
         if asyncio.iscoroutine(res):
             await res
