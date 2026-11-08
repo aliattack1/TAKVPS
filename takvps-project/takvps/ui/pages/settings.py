@@ -171,6 +171,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
 
     return ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
         h("Appearance"),
+        ft.Dropdown(label="Language / زبان", value=s.language,
+                    on_select=lambda e: (setattr(s, "language", e.control.value), store.save()),
+                    options=[ft.DropdownOption(key="en", text="English"),
+                             ft.DropdownOption(key="fa", text="فارسی (Persian)")]),
         ft.SegmentedButton(selected=[s.theme_mode], on_change=set_mode,
                            segments=[ft.Segment(value=v, label=ft.Text(v.title()))
                                      for v in ("light", "dark", "system")]),
@@ -260,6 +264,17 @@ def settings_page(ctx: AppContext) -> ft.Control:
         ft.Text("The bundle includes decrypted secrets (passwords, private keys, API keys), but "
                 "they're re-encrypted with your passphrase before leaving the device. Use a strong "
                 "passphrase you won't forget — there's no recovery.", size=11, opacity=0.6),
+        ft.Divider(), h("About"),
+        ft.Row([
+            ft.FilledTonalButton("Check for updates", icon=ft.Icons.SYSTEM_UPDATE,
+                                 on_click=lambda _: _myket_check_update(ctx)),
+            ft.FilledTonalButton("Rate on Myket", icon=ft.Icons.STAR,
+                                 on_click=lambda _: _myket_rate(ctx)),
+            ft.FilledTonalButton("App page", icon=ft.Icons.INFO,
+                                 on_click=lambda _: _myket_open(ctx)),
+        ], spacing=8, scroll=ft.ScrollMode.AUTO),
+        ft.Text(f"TAKVPS v{s.__dict__.get('version', '1.0.2')} · Client-only SSH/VPS manager",
+                size=11, opacity=0.5),
     ])
 
 
@@ -386,3 +401,30 @@ def _ask_passphrase(ctx: AppContext, title: str, on_ok, extra_content: ft.Contro
             ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
             ft.FilledButton("Continue", on_click=lambda _: page.run_task(confirm)),
         ]))
+
+
+# ---- Myket store integration ----
+
+def _myket_check_update(ctx: AppContext) -> None:
+    """Open Myket's update check dialog."""
+    from services.myket import check_for_update
+    if not check_for_update(ctx.page):
+        toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
+
+
+def _myket_rate(ctx: AppContext) -> None:
+    """Open the Myket rating/review flow. Asks permission first."""
+    def do_rate():
+        from services.myket import open_rating
+        if not open_rating(ctx.page):
+            toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
+    confirm(ctx.page, "Rate on Myket?",
+            "This will open Myket's rating page for TAKVPS. You can rate and review the app there.",
+            do_rate, yes_label="Open Myket")
+
+
+def _myket_open(ctx: AppContext) -> None:
+    """Open the app's Myket details page."""
+    from services.myket import open_app_page
+    if not open_app_page(ctx.page):
+        toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
