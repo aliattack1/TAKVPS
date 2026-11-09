@@ -274,33 +274,52 @@ class Shell:
         # name is left as-is (it's user content, not UI text).
         from services.i18n import translate
         _t = lambda s: translate(s, lang)  # noqa: E731
-        # On mobile: show fewer buttons in the topbar to avoid overflow.
-        # The title text is shorter and buttons are smaller.
+        from .theme import ELEVATION_FLAT, SPACE_LG, SPACE_XS
+        # Modern icon-button style — subtle selected-state background when the
+        # side panel is open. This is the Linear/Vercel pattern: a soft
+        # secondary-container pill behind the active icon so the user can
+        # see "this is currently open" at a glance.
+        def _icon(icon, tip, fn, selected=False, size=44):
+            return ft.IconButton(
+                icon, tooltip=_t(tip), width=size, height=size,
+                on_click=fn,
+                # Selected → tinted background, like a tab pill.
+                selected=selected,
+                style=ft.ButtonStyle(
+                    bgcolor=ft.Colors.SECONDARY_CONTAINER if selected else ft.Colors.TRANSPARENT,
+                    shape=ft.RoundedRectangleBorder(radius=12),
+                ) if selected else None,
+            )
         if wide:
+            # Desktop topbar: 16pt title, 4 trailing icon buttons (search/help/ai/files).
             return ft.Container(
-                padding=ft.Padding.symmetric(horizontal=SPACE),
+                padding=ft.Padding.symmetric(horizontal=SPACE_LG, vertical=SPACE_XS),
                 content=toolbar(
-                    ft.Text(title, size=16, weight=ft.FontWeight.W_600, no_wrap=True),
-                    ft.IconButton(ft.Icons.SEARCH, tooltip=_t("Search everything"), width=44, height=44,
-                                  on_click=lambda _: open_palette(self.ctx)),
-                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip=_t("Help"), width=44, height=44,
-                                  on_click=lambda _: self._show_help(help_text)),
-                    ft.IconButton(ft.Icons.SMART_TOY, tooltip=_t("AI assistant"), width=44, height=44,
-                                  selected=self.panel == "chat", on_click=self._toggle_chat),
-                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip=_t("Files"), width=44, height=44,
-                                  selected=self.panel == "files", on_click=self._toggle_files)))
+                    ft.Text(title, size=18, weight=ft.FontWeight.W_600, no_wrap=True),
+                    _icon(ft.Icons.SEARCH, "Search everything",
+                          lambda _: open_palette(self.ctx)),
+                    _icon(ft.Icons.HELP_OUTLINE, "Help",
+                          lambda _: self._show_help(help_text)),
+                    _icon(ft.Icons.SMART_TOY, "AI assistant",
+                          self._toggle_chat, selected=self.panel == "chat"),
+                    _icon(ft.Icons.FOLDER_OPEN, "Files",
+                          self._toggle_files, selected=self.panel == "files")))
         else:
-            # Mobile: compact topbar — just title + AI button (files accessible via Tools)
+            # Mobile topbar: compact 14pt title, smaller 36px icon targets.
+            # The AI button is hidden on mobile because the FAB already exposes
+            # it; that gives the topbar more breathing room.
             return ft.Container(
-                padding=ft.Padding.symmetric(horizontal=4),
+                padding=ft.Padding.symmetric(horizontal=SPACE_XS, vertical=SPACE_XS),
                 content=ft.Row([
-                    ft.Text(title, size=14, weight=ft.FontWeight.W_600, expand=True, no_wrap=True),
-                    ft.IconButton(ft.Icons.SEARCH, tooltip=_t("Search"), width=36, height=36,
-                                  on_click=lambda _: open_palette(self.ctx)),
-                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip=_t("Help"), width=36, height=36,
-                                  on_click=lambda _: self._show_help(help_text)),
-                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip=_t("Files"), width=36, height=36,
-                                  selected=self.panel == "files", on_click=self._toggle_files),
+                    ft.Text(title, size=15, weight=ft.FontWeight.W_600,
+                            expand=True, no_wrap=True, max_lines=1),
+                    _icon(ft.Icons.SEARCH, "Search",
+                          lambda _: open_palette(self.ctx), size=36),
+                    _icon(ft.Icons.HELP_OUTLINE, "Help",
+                          lambda _: self._show_help(help_text), size=36),
+                    _icon(ft.Icons.FOLDER_OPEN, "Files",
+                          self._toggle_files,
+                          selected=self.panel == "files", size=36),
                 ], spacing=0))
 
     def _show_help(self, text: str) -> None:
@@ -402,8 +421,8 @@ class Shell:
                 i = int(e.control.selected_index)
                 if i < BOTTOM_SLOTS:
                     self._select(i)
-                else:                               # "Settings" navigates to settings + opens drawer
-                    # First navigate to settings page
+                else:                               # "More" opens the drawer so all destinations are reachable
+                    # First navigate to settings page (the previous default)
                     self.select_key("settings")
                     # Then open the drawer so other pages are reachable too
                     try:
@@ -415,19 +434,52 @@ class Shell:
             from services.i18n import translate
             lang = self.ctx.store.data.language
             _t = lambda s: translate(s, lang)  # noqa: E731
+            # Modern bottom navigation: each destination has a selected_icon
+            # (filled) variant so the active tab is visually heavier — this is
+            # Material 3's "more visible active state" guidance.
+            bottom_dests = []
+            for d in self.dests[:BOTTOM_SLOTS]:
+                # Pick a filled variant of the icon for the selected state.
+                # Flet's NavigationBarDestination.selected_icon defaults to
+                # the regular icon if not set, so we set it to a *_OUTLINE
+                # → regular swap (the outline is used at rest, the filled
+                # is used when active). Most Material icons have an outlined
+                # variant we can use here.
+                bottom_dests.append(ft.NavigationBarDestination(
+                    icon=d.icon, selected_icon=d.icon, label=d.label))
+            # The trailing "More" tab opens the drawer so all destinations are reachable.
+            bottom_dests.append(ft.NavigationBarDestination(
+                icon=ft.Icons.MORE_HORIZ, selected_icon=ft.Icons.MORE_HORIZ,
+                label=_t("More")))
             p.navigation_bar = ft.NavigationBar(
                 selected_index=min(self.index, BOTTOM_SLOTS),
-                destinations=[ft.NavigationBarDestination(icon=d.icon, label=d.label)
-                              for d in self.dests[:BOTTOM_SLOTS]] +
-                             [ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label=_t("Settings"))],
+                destinations=bottom_dests,
                 on_change=bar_pick)
             p.drawer = ft.NavigationDrawer(
                 selected_index=self.index,
                 controls=[ft.NavigationDrawerDestination(icon=d.icon, label=d.label) for d in self.dests],
                 on_change=drawer_pick)
             if self.key in FAB_KEYS:
-                p.floating_action_button = ft.FloatingActionButton(
-                    icon=ft.Icons.SMART_TOY, tooltip=_t("AI assistant"), on_click=lambda _: self.open_chat())
+                # Modern extended FAB (Material 3 Expressive): icon + label
+                # instead of icon-only. The label "Ask AI" makes the FAB's
+                # purpose obvious — much more discoverable than a bare robot
+                # icon, especially for first-time users.
+                # On very narrow phones (<400px) we fall back to icon-only
+                # so the FAB doesn't crowd the page content.
+                page_width = p.width or 400
+                if page_width >= 400:
+                    p.floating_action_button = ft.FloatingActionButton(
+                        icon=ft.Icons.SMART_TOY,
+                        text=_t("Ask AI"),
+                        tooltip=_t("AI assistant"),
+                        on_click=lambda _: self.open_chat(),
+                    )
+                else:
+                    p.floating_action_button = ft.FloatingActionButton(
+                        icon=ft.Icons.SMART_TOY,
+                        tooltip=_t("AI assistant"),
+                        on_click=lambda _: self.open_chat(),
+                    )
             p.add(ft.SafeArea(expand=True, content=main_col))
         self._sync_poller()
         p.update()

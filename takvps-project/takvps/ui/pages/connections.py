@@ -14,7 +14,7 @@ from services.i18n import translate
 from storage.connections import ConnectionConfigError, ConnectionProfile, Secrets
 from storage.vault import VaultError
 from .. import theme
-from ..components.common import confirm, empty_state, toast
+from ..components.common import confirm, empty_state, status_pill, toast
 from ..context import AppContext
 
 COLORS = ["#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]
@@ -53,12 +53,21 @@ def connections_page(ctx: AppContext) -> ft.Control:
             ft.PopupMenuItem(content=ft.Text(_t("Delete")), icon=ft.Icons.DELETE, on_click=delete)])
 
     def tile(p: ConnectionProfile) -> ft.Control:
+        # Modern tile: colored left edge + name + target + tags + status pill
+        # (instead of plain text + dot).
+        active = is_active(p)
         sub = [ft.Text(p.target, size=12, opacity=0.7)]
         if p.tags:
             sub.append(ft.Text(" · ".join(p.tags), size=11, opacity=0.6))
-        sub.append(ft.Text(_t("Connected") if is_active(p) else f"{_t('Last connected')}: {time_ago(p.last_connected)}",
-                           size=11, opacity=0.6,
-                           color=ft.Colors.GREEN if is_active(p) else None))
+        # Status pill — semantic color (green=connected, neutral=never connected).
+        if active:
+            status = status_pill(_t("Connected"), "ok", dot=True)
+        elif p.last_connected > 0:
+            status = status_pill(f"{_t('Last connected')} {time_ago(p.last_connected)}",
+                                 "neutral", dot=False)
+        else:
+            status = status_pill(_t("Never connected"), "muted", dot=False)
+        sub.append(status)
 
         async def tap(_):
             await open_profile(p)
@@ -67,11 +76,13 @@ def connections_page(ctx: AppContext) -> ft.Control:
             border_radius=theme.RADIUS, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             padding=theme.SPACE, on_click=tap, ink=True, height=None,
             content=ft.Row([
+                # Colored left edge — uses the user-picked accent for this server.
                 ft.Container(width=6, height=56, border_radius=3, bgcolor=p.color),
                 ft.Column([ft.Text(p.name, size=16, weight=ft.FontWeight.W_600), *sub],
                           spacing=2, expand=True),
-                ft.Icon(ft.Icons.CIRCLE, size=12,
-                        color=ft.Colors.GREEN if is_active(p) else ft.Colors.OUTLINE),
+                # Active indicator dot — small, only when actually connected.
+                ft.Icon(ft.Icons.CIRCLE, size=10,
+                        color=ft.Colors.GREEN if active else ft.Colors.OUTLINE),
                 menu(p)], vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     top = ft.Row([

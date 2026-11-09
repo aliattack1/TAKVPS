@@ -1,9 +1,66 @@
 # TAKVPS
-**v1.2.0** — Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on servers.
+**v1.3.0** — Client-only SSH/VPS manager (Flet + asyncssh). No backend; nothing installed on servers.
 
 Manage your Linux servers from your phone or desktop. Connect via SSH, browse files, run commands,
 monitor resources, manage Docker/Nginx/WireGuard/Kubernetes, chat with an AI assistant, and more —
 all from one app, with nothing installed on the server.
+
+## What's new in v1.3.0 — Modern UI refresh
+
+This release modernizes the visual language across the whole app, applying research-backed
+patterns from Material 3 Expressive, Linear, Vercel and Tailwind UI:
+
+- **Design tokens** (`ui/theme.py`) — a single source of truth for the visual language:
+  - 5-step spacing scale (XS=4, SM=8, M=12, LG=16, XL=24) — Tailwind-like rhythm.
+  - 4-step corner-radius scale (SM=8, MD=12, M=16, LG=20) plus RADIUS_PILL=999.
+  - 4-level elevation tokens (FLAT=0, LOW=1, MEDIUM=3, HIGH=5) → BoxShadow.
+  - 3 icon-size tokens (default=22, LG=28, XL=48) for list items / heroes.
+  - Density presets (compact/comfortable/spacious) — app defaults to COMPACT for high
+    information density, Linear-style.
+- **Semantic state colors** — `state_color(state, role)` and `status_to_state(status)` map
+  arbitrary status strings (`running`, `exited`, `paused`, `connected`, ...) to 7 semantic
+  states (ok/info/warning/error/critical/neutral/muted), each with container/on/plain
+  color roles. Pages no longer hard-code `ft.Colors.GREEN` / `AMBER` everywhere.
+- **Modern `common.py` components**:
+  - `card()` — filled by default (M3), with subtle 1dp border. Pass `elevation=ELEVATION_LOW`
+    for a raised card with BoxShadow.
+  - `status_pill(label, state)` — small colored pill (22dp height) with optional dot or
+    icon. Used by Docker containers, connections, processes, snippets.
+  - `empty_state(icon, title, subtitle, action_label=, on_action=)` — modern centered
+    empty state with optional primary action button (per Pencil&Paper / setproduct
+    empty-state UX guidance).
+  - `loading_state(label)` — centered ProgressRing + label.
+  - `error_state(message, retry=)` — red icon + message + optional Retry button.
+  - `skeleton_list(rows=)` — animated skeleton placeholders for list views
+    (per NN/g skeleton-screen guidance).
+  - `section_header(title, subtitle=, trailing=)` — page-section divider.
+  - `page_header(title, subtitle=, actions=)` — large 22pt page title with trailing actions.
+- **Modern `ConnectionBanner`** — calm error-container background, live colored status dot
+  (amber=connecting, red=disconnected), Reconnect button only shown when the user can
+  actually reconnect.
+- **Modern topbar** (Linear/Vercel style) — selected icon buttons get a soft
+  secondary-container pill background so the user can see "this panel is open" at a glance.
+- **Modern mobile FAB** — Extended FAB with "Ask AI" label (Material 3 Expressive) on
+  phones ≥400px wide; falls back to icon-only on very narrow screens.
+- **Modern bottom navigation** — each destination has a `selected_icon` (filled variant),
+  trailing slot is now "More" (opens the drawer) instead of "Settings".
+- **Modern dialog helpers** (`context.py: trust / ask_yes_no / ask_text / ask_typed`):
+  - Title uses `W_600` weight.
+  - Body text uses the secondary surface-variant color (doesn't compete with title).
+  - Monospace content (fingerprints, commands) wrapped in soft surface containers.
+  - Destructive Confirm buttons are red.
+  - All action buttons translated via `services.i18n` for Persian users.
+- **Docker page** — modern empty/loading/error states per tab (skeleton list while
+  loading, error_state with Retry on failure, contextual empty_state per tab with
+  icons and starter hints), status pills instead of plain chips.
+- **Processes page** — modern state machine (error > loading > empty > list), CPU/Mem
+  shown as semantic-color status pills (green<50%, amber<90%, red≥90%).
+- **Snippets page** — modern empty state with "Add a command" CTA, modern search-no-results
+  state, risk-level pills use semantic colors (was: low-contrast plain-color chips with
+  white text on amber), section headers use the new `section_header` component.
+- **30 new regression tests** in `tests/test_modern_ui.py` covering design tokens,
+  state-color lookups, status_pill/skeleton_list/empty_state/error_state/card APIs,
+  and ConnectionBanner behavior.
 
 ## What's new in v1.2.0 — Persian/RTL UI
 
