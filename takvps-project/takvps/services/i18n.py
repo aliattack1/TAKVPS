@@ -1,17 +1,15 @@
 """Persian (Farsi) translations for the TAKVPS UI.
 
-Myket requires apps to offer Persian language. This module provides
-translations for the most visible UI strings. The app checks the
-`language` setting and uses these strings when set to "fa".
+Translations sourced from common Persian tech websites (liara.ir, saba.host,
+taksanit.com, ramtiin.ir, faraasat.com, parsvds.com) using the most commonly
+used terms in the Iranian tech community.
 """
 from __future__ import annotations
 
-# Translation dictionary: English key → Persian text.
-# Covers the most visible UI strings: page titles, buttons, common labels.
 TRANSLATIONS = {
     # Navigation / page titles
     "Overview": "نمای کلی",
-    "Monitor": "مانیتورینگ",
+    "Monitor": "نظارت",
     "Files": "فایل‌ها",
     "Editor": "ویرایشگر",
     "Terminal": "ترمینال",
@@ -23,22 +21,22 @@ TRANSLATIONS = {
     "Nginx": "انجینکس",
     "Logs": "لاگ‌ها",
     "Firewall": "فایروال",
-    "Processes": "فرآیندها",
+    "Processes": "فرایندها",
     "Network": "شبکه",
     "Users & keys": "کاربران و کلیدها",
     "Quick actions": "اقدامات سریع",
     "Activity": "فعالیت‌ها",
     "All servers": "همه سرورها",
-    "Backups": "پشتیبان‌گیری",
+    "Backups": "بکاپ‌ها",
     "Alerts": "هشدارها",
     "Health score": "امتیاز سلامت",
-    "Disk usage": "استفاده از دیسک",
+    "Disk usage": "فضای دیسک",
     "Databases": "پایگاه داده",
     "SSH tunnels": "تونل‌های SSH",
     ".env editor": "ویرایشگر .env",
     "WireGuard": "وایرگارد",
     "Kubernetes": "کوبرنتیز",
-    "Reverse Proxy": "پروکسی معکوس",
+    "Reverse Proxy": "پراکسی معکوس",
     "Tools": "ابزارها",
     "Settings": "تنظیمات",
     "Servers": "سرورها",
@@ -68,19 +66,16 @@ TRANSLATIONS = {
 
     # Settings sections
     "Appearance": "ظاهر",
-    "Monitoring": "مانیتورینگ",
-    "Files": "فایل‌ها",
+    "Monitoring": "نظارت",
     "AI assistant": "دستیار هوش مصنوعی",
-    "Terminal": "ترمینال",
-    "Editor": "ویرایشگر",
     "Startup": "شروع برنامه",
     "Security": "امنیت",
-    "Backup & restore": "پشتیبان و بازیابی",
+    "Backup & restore": "بکاپ و بازیابی",
     "About": "درباره",
 
     # Settings labels
     "Theme": "پوسته",
-    "Accent color": "رنگ accent",
+    "Accent color": "رنگ تاکیدی",
     "Font scale": "مقیاس فونت",
     "Refresh interval": "فاصله به‌روزرسانی",
     "Font size": "اندازه فونت",
@@ -93,9 +88,9 @@ TRANSLATIONS = {
     "App lock (PIN)": "قفل برنامه (پین)",
     "Protect credentials with a passphrase": "محافظت از اعتبارنامه با رمز عبور",
     "Connect to last used server on launch": "اتصال به آخرین سرور در شروع",
+    "Fleet concurrency (1–16)": "همزمانی عملیات گروهی (۱-۱۶)",
 
     # AI assistant
-    "AI assistant": "دستیار هوش مصنوعی",
     "Ask about your server…": "درباره سرور خود بپرسید…",
     "Model profile": "پروفایل مدل",
     "Mode": "حالت",
@@ -112,6 +107,7 @@ TRANSLATIONS = {
     "Persistent sessions (tmux)": "نشست‌های دائمی (tmux)",
     "Smaller": "کوچکتر",
     "Larger": "بزرگتر",
+    "Open terminal here": "باز کردن ترمینال در اینجا",
 
     # Connection states
     "Not connected": "متصل نیست",
@@ -131,6 +127,7 @@ TRANSLATIONS = {
     "Recycle bin": "سطل بازیافت",
     "Transfers": "انتقال‌ها",
     "Bookmark this folder": "نشانک‌گذاری این پوشه",
+    "Download (files & folders)": "دانلود (فایل‌ها و پوشه‌ها)",
 
     # Myket
     "Check for updates": "بررسی به‌روزرسانی",
@@ -140,6 +137,53 @@ TRANSLATIONS = {
     "Export bundle…": "خروجی بسته…",
     "Import bundle…": "وارد کردن بسته…",
     "Passphrase": "رمز عبور",
+
+    # Server / connection
+    "Name": "نام",
+    "Host or IP": "میزبان یا IP",
+    "Port": "پورت",
+    "Username": "نام کاربری",
+    "Password": "رمز عبور",
+    "Private key (paste PEM)": "کلید خصوصی (PEM را جای‌گذاری کنید)",
+    "Tags (comma separated)": "برچسب‌ها (با کاما جدا کنید)",
+
+    # Monitor
+    "CPU": "پردازنده",
+    "RAM": "رم",
+    "Swap": "Swap",
+    "CPU history": "تاریخچه پردازنده",
+    "RAM history": "تاریخچه رم",
+    "Network ↓ download": "شبکه ↓ دانلود",
+    "Network ↑ upload": "شبکه ↑ آپلود",
+    "Per-core CPU": "پردازنده به تفکیک هسته",
+    "Disks": "دیسک‌ها",
+    "Network & disk I/O": "شبکه و I/O دیسک",
+    "System": "سیستم",
+    "Top processes": "فرایندهای پر مصرف",
+    "Uptime": "زمان روشن بودن",
+    "Load 1 / 5 / 15": "بار ۱ / ۵ / ۱۵",
+    "Processes": "فرایندها",
+    "Logged-in users": "کاربران وارد شده",
+    "Temperature": "دما",
+    "Healthy": "سالم",
+    "Warning": "هشدار",
+    "Critical": "بحرانی",
+
+    # Docker
+    "Containers": "کانتینرها",
+    "Images": "ایمیج‌ها",
+    "Volumes": "ولوم‌ها",
+    "Networks": "شبکه‌ها",
+
+    # Common messages
+    "Loading…": "در حال بارگذاری…",
+    "No data.": "داده‌ای موجود نیست.",
+    "Error": "خطا",
+    "Saved": "ذخیره شد",
+    "Copied": "کپی شد",
+    "Deleted": "حذف شد",
+    "Not connected.": "متصل نیست.",
+    "This page is not available.": "این صفحه در دسترس نیست.",
 }
 
 
