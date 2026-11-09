@@ -10,6 +10,7 @@ import flet as ft
 from core.errors import TakError
 from core.fmt import time_ago
 from core.ssh_client import Status
+from services.i18n import translate
 from storage.connections import ConnectionConfigError, ConnectionProfile, Secrets
 from storage.vault import VaultError
 from .. import theme
@@ -22,6 +23,8 @@ COLORS = ["#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]
 def connections_page(ctx: AppContext) -> ft.Control:
     page = ctx.page
     profiles = ctx.conns.list()
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
 
     def is_active(p: ConnectionProfile) -> bool:
         return bool(ctx.active and ctx.active.id == p.id and ctx.ssh.status is Status.CONNECTED)
@@ -39,20 +42,21 @@ def connections_page(ctx: AppContext) -> ft.Control:
             def do():
                 ctx.conns.delete(p.id)
                 ctx.refresh_ui()
-            confirm(page, "Delete server?", f"'{p.name}' and its saved credentials will be removed.",
-                    do, yes_label="Delete")
+            confirm(page, _t("Delete server?"),
+                    f"'{p.name}' " + _t("and its saved credentials will be removed."),
+                    do, yes_label=_t("Delete"))
 
         return ft.PopupMenuButton(items=[
-            ft.PopupMenuItem(content=ft.Text("Edit"), icon=ft.Icons.EDIT,
+            ft.PopupMenuItem(content=ft.Text(_t("Edit")), icon=ft.Icons.EDIT,
                              on_click=lambda _: open_editor(ctx, p)),
-            ft.PopupMenuItem(content=ft.Text("Duplicate"), icon=ft.Icons.CONTENT_COPY, on_click=dup),
-            ft.PopupMenuItem(content=ft.Text("Delete"), icon=ft.Icons.DELETE, on_click=delete)])
+            ft.PopupMenuItem(content=ft.Text(_t("Duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
+            ft.PopupMenuItem(content=ft.Text(_t("Delete")), icon=ft.Icons.DELETE, on_click=delete)])
 
     def tile(p: ConnectionProfile) -> ft.Control:
         sub = [ft.Text(p.target, size=12, opacity=0.7)]
         if p.tags:
             sub.append(ft.Text(" · ".join(p.tags), size=11, opacity=0.6))
-        sub.append(ft.Text("Connected" if is_active(p) else f"Last connected: {time_ago(p.last_connected)}",
+        sub.append(ft.Text(_t("Connected") if is_active(p) else f"{_t('Last connected')}: {time_ago(p.last_connected)}",
                            size=11, opacity=0.6,
                            color=ft.Colors.GREEN if is_active(p) else None))
 
@@ -71,13 +75,13 @@ def connections_page(ctx: AppContext) -> ft.Control:
                 menu(p)], vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     top = ft.Row([
-        ft.Text("Servers", size=22, weight=ft.FontWeight.W_600, expand=True),
+        ft.Text(_t("Servers"), size=22, weight=ft.FontWeight.W_600, expand=True),
         ft.PopupMenuButton(items=[
-            ft.PopupMenuItem(content=ft.Text("Import connections"), icon=ft.Icons.UPLOAD,
+            ft.PopupMenuItem(content=ft.Text(_t("Import connections")), icon=ft.Icons.UPLOAD,
                              on_click=lambda _: open_import(ctx)),
-            ft.PopupMenuItem(content=ft.Text("Export connections"), icon=ft.Icons.DOWNLOAD,
+            ft.PopupMenuItem(content=ft.Text(_t("Export connections")), icon=ft.Icons.DOWNLOAD,
                              on_click=lambda _: page.run_task(do_export, ctx))]),
-        ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda _: open_editor(ctx, None))], scroll=ft.ScrollMode.AUTO)
+        ft.FilledButton(_t("Add"), icon=ft.Icons.ADD, on_click=lambda _: open_editor(ctx, None))], scroll=ft.ScrollMode.AUTO)
 
     # quick-connect recent servers bar.
     recent = [p for p in profiles if p.last_connected > 0]
@@ -100,8 +104,8 @@ def connections_page(ctx: AppContext) -> ft.Control:
         recent_bar.content = ft.Row(chips, spacing=6, scroll=ft.ScrollMode.AUTO)
 
     body: ft.Control = (ft.ListView([tile(p) for p in profiles], spacing=theme.SPACE, expand=True)
-                        if profiles else empty_state(ft.Icons.DNS, "No servers yet",
-                                                     "Tap Add to save your first server."))
+                        if profiles else empty_state(ft.Icons.DNS, _t("No servers yet"),
+                                                     _t("Tap Add to save your first server.")))
     return ft.Container(padding=theme.SPACE, expand=True,
                         content=ft.Column([top, recent_bar, body], expand=True, spacing=theme.SPACE))
 

@@ -568,6 +568,10 @@ class TerminalController:
 class TerminalView:
     def __init__(self, ctl: TerminalController) -> None:
         self.ctl, self.page = ctl, ctl.page
+        # Persian translation helper.
+        from services.i18n import translate
+        self._lang = ctl.ctx.store.data.language
+        self._t = lambda s: translate(s, self._lang)  # noqa: E731
         self._pending = False
         self._seen = 0
         self._sigs: list = []
@@ -849,23 +853,23 @@ class TerminalView:
                 t("^C", "\x03"), t("^D", "\x04"), t("^Z", "\x1a")]
         row2 = [t("|", "|"), t("/", "/"), t("~", "~"), t("-", "-"), t("_", "_"), t(".", "."),
                 t("\\", "\\"), t("*", "*"), t("&", "&"), t(">", ">"), t("$", "$"),
-                ft.IconButton(ft.Icons.CONTENT_PASTE, tooltip="Paste", width=44, height=44,
+                ft.IconButton(ft.Icons.CONTENT_PASTE, tooltip=self._t("Paste"), width=44, height=44,
                               on_click=lambda _: self.page.run_task(ctl.paste)),
-                ft.IconButton(ft.Icons.COPY, tooltip="Copy output", width=44, height=44,
+                ft.IconButton(ft.Icons.COPY, tooltip=self._t("Copy output"), width=44, height=44,
                               on_click=lambda _: self._open_copy_dialog()),
-                ft.IconButton(ft.Icons.HISTORY, tooltip="Command history", width=44, height=44,
+                ft.IconButton(ft.Icons.HISTORY, tooltip=self._t("Command history"), width=44, height=44,
                               on_click=lambda _: ctl.show_history_dialog()),
-                ft.IconButton(ft.Icons.SMART_TOY, tooltip="Ask AI about this output", width=44, height=44,
+                ft.IconButton(ft.Icons.SMART_TOY, tooltip=self._t("Ask AI about this output"), width=44, height=44,
                               on_click=lambda _: ctl.ask_ai_about_output()),
-                ft.IconButton(ft.Icons.HUB, tooltip="Persistent sessions (tmux)", width=44, height=44,
+                ft.IconButton(ft.Icons.HUB, tooltip=self._t("Persistent sessions (tmux)"), width=44, height=44,
                               on_click=lambda _: self.page.run_task(ctl.open_sessions_dialog)),
-                ft.IconButton(ft.Icons.SEARCH, tooltip="Find in output", width=44, height=44,
+                ft.IconButton(ft.Icons.SEARCH, tooltip=self._t("Find in output"), width=44, height=44,
                               on_click=lambda _: self._toggle_find()),
-                ft.IconButton(ft.Icons.CLEAR_ALL, tooltip="Clear", width=44, height=44,
+                ft.IconButton(ft.Icons.CLEAR_ALL, tooltip=self._t("Clear"), width=44, height=44,
                               on_click=lambda _: ctl.clear()),
-                ft.IconButton(ft.Icons.TEXT_DECREASE, tooltip="Smaller", width=44, height=44,
+                ft.IconButton(ft.Icons.TEXT_DECREASE, tooltip=self._t("Smaller"), width=44, height=44,
                               on_click=lambda _: ctl.change_font(-1)),
-                ft.IconButton(ft.Icons.TEXT_INCREASE, tooltip="Larger", width=44, height=44,
+                ft.IconButton(ft.Icons.TEXT_INCREASE, tooltip=self._t("Larger"), width=44, height=44,
                               on_click=lambda _: ctl.change_font(+1))]
         # function key row (F1-F12) for mobile + desktop without hardware keyboard.
         row3 = [k(f"F{i}", lambda i=i: ctl.send_key(f"f{i}")) for i in range(1, 13)]

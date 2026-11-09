@@ -80,7 +80,7 @@ class Shell:
         ctx.chat = ChatController(ctx)
         ctx.open_chat = self.open_chat
         ctx.save_snippet = lambda cmd: open_snippet_editor(ctx, None, prefill=cmd)
-        self.banner = ConnectionBanner(ctx.reconnect)
+        self.banner = ConnectionBanner(ctx.reconnect, ctx.store.data.language)
         self.body = ft.Container(expand=True)
         self.index = 0
         self.panel: Optional[str] = None            # None | "files" | "chat" (wide screens)
@@ -267,8 +267,13 @@ class Shell:
         title = self.ctx.active.name if self.ctx.active else "TAKVPS"
         wide = self._is_wide()
         from .components.common import toolbar
-        from .page_help import PAGE_HELP
-        help_text = PAGE_HELP.get(self.key, "No help available for this page.")
+        from .page_help import get_help
+        lang = self.ctx.store.data.language
+        help_text = get_help(self.key, lang)
+        # Translate the topbar title for Persian users. The active server's
+        # name is left as-is (it's user content, not UI text).
+        from services.i18n import translate
+        _t = lambda s: translate(s, lang)  # noqa: E731
         # On mobile: show fewer buttons in the topbar to avoid overflow.
         # The title text is shorter and buttons are smaller.
         if wide:
@@ -276,13 +281,13 @@ class Shell:
                 padding=ft.Padding.symmetric(horizontal=SPACE),
                 content=toolbar(
                     ft.Text(title, size=16, weight=ft.FontWeight.W_600, no_wrap=True),
-                    ft.IconButton(ft.Icons.SEARCH, tooltip="Search everything", width=44, height=44,
+                    ft.IconButton(ft.Icons.SEARCH, tooltip=_t("Search everything"), width=44, height=44,
                                   on_click=lambda _: open_palette(self.ctx)),
-                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip="Help", width=44, height=44,
+                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip=_t("Help"), width=44, height=44,
                                   on_click=lambda _: self._show_help(help_text)),
-                    ft.IconButton(ft.Icons.SMART_TOY, tooltip="AI assistant", width=44, height=44,
+                    ft.IconButton(ft.Icons.SMART_TOY, tooltip=_t("AI assistant"), width=44, height=44,
                                   selected=self.panel == "chat", on_click=self._toggle_chat),
-                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip="Files", width=44, height=44,
+                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip=_t("Files"), width=44, height=44,
                                   selected=self.panel == "files", on_click=self._toggle_files)))
         else:
             # Mobile: compact topbar — just title + AI button (files accessible via Tools)
@@ -290,23 +295,26 @@ class Shell:
                 padding=ft.Padding.symmetric(horizontal=4),
                 content=ft.Row([
                     ft.Text(title, size=14, weight=ft.FontWeight.W_600, expand=True, no_wrap=True),
-                    ft.IconButton(ft.Icons.SEARCH, tooltip="Search", width=36, height=36,
+                    ft.IconButton(ft.Icons.SEARCH, tooltip=_t("Search"), width=36, height=36,
                                   on_click=lambda _: open_palette(self.ctx)),
-                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip="Help", width=36, height=36,
+                    ft.IconButton(ft.Icons.HELP_OUTLINE, tooltip=_t("Help"), width=36, height=36,
                                   on_click=lambda _: self._show_help(help_text)),
-                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip="Files", width=36, height=36,
+                    ft.IconButton(ft.Icons.FOLDER_OPEN, tooltip=_t("Files"), width=36, height=36,
                                   selected=self.panel == "files", on_click=self._toggle_files),
                 ], spacing=0))
 
     def _show_help(self, text: str) -> None:
         """show a help dialog for the current page."""
+        from services.i18n import translate
+        lang = self.ctx.store.data.language
+        _t = lambda s: translate(s, lang)  # noqa: E731
         dlg = ft.AlertDialog(
             scrollable=True,
-            title=ft.Text("Help"), modal=True,
+            title=ft.Text(_t("Help")), modal=True,
             content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Column([
                 ft.Text(text, size=13, selectable=True),
             ], tight=True, scroll=ft.ScrollMode.AUTO)),
-            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
 
     # ---- layout ----
@@ -318,15 +326,18 @@ class Shell:
         try:
             self.body.content = self.dests[self.index].build()
         except Exception as e:  # noqa: BLE001
+            from services.i18n import translate
+            lang = self.ctx.store.data.language
+            _t = lambda s: translate(s, lang)  # noqa: E731
             self.body.content = ft.Container(
                 padding=40, expand=True,
                 content=ft.Column([
                     ft.Icon(ft.Icons.ERROR_OUTLINE, size=48, color=ft.Colors.ERROR),
-                    ft.Text("This page failed to load.", size=16, weight=ft.FontWeight.W_600),
+                    ft.Text(_t("This page failed to load."), size=16, weight=ft.FontWeight.W_600),
                     ft.Text(str(e)[:300], size=11, opacity=0.7, selectable=True,
                              font_family="monospace"),
-                    ft.Text("Try navigating away and back. If the error persists, the page "
-                             "may depend on a feature this server doesn't support.",
+                    ft.Text(_t("Try navigating away and back. If the error persists, the page "
+                             "may depend on a feature this server doesn't support."),
                              size=12, opacity=0.6),
                 ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8))
         p.controls.clear()
@@ -348,26 +359,30 @@ class Shell:
 
             # Build a custom scrollable navigation sidebar instead of NavigationRail,
             # because NavigationRail doesn't scroll when there are many destinations.
+            # Persian note: text size 11 is more readable than 10 for Persian glyphs
+            # (Persian needs slightly more vertical space than Latin due to dots/marks
+            # above and below the baseline). The width 90 gives Persian labels like
+            # «پراکسی معکوس» room to render without ellipsis.
             rail_items: list[ft.Control] = []
             for i, d in enumerate(self.dests):
                 is_sel = i == self.index
                 rail_items.append(ft.Container(
                     ink=True, on_click=lambda _, i=i: self._select(i),
-                    padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=10),
                     bgcolor=ft.Colors.SECONDARY_CONTAINER if is_sel else None,
                     border_radius=RADIUS,
                     content=ft.Column([
                         ft.Icon(d.icon, size=22,
                                 color=ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT),
-                        ft.Text(d.label, size=10, no_wrap=True,
+                        ft.Text(d.label, size=11, no_wrap=True, text_align=ft.TextAlign.CENTER,
                                 color=ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT),
                     ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
-                    width=80))
+                    width=90))
             rail_list = ft.ListView(rail_items, spacing=2, padding=ft.Padding.symmetric(vertical=8),
                                      expand=True, auto_scroll=True)
             rail_col = ft.Container(
                 content=rail_list,
-                width=90, expand=True,
+                width=100, expand=True,
                 bgcolor=ft.Colors.SURFACE)
             row: list[ft.Control] = [rail_col, ft.VerticalDivider(width=1), main_wrapper]
             if self.panel == "files" and self.key != "files":
@@ -396,11 +411,15 @@ class Shell:
                     except Exception:  # noqa: BLE001
                         pass
 
+            # Persian translation for the bottom-bar labels and FAB tooltip.
+            from services.i18n import translate
+            lang = self.ctx.store.data.language
+            _t = lambda s: translate(s, lang)  # noqa: E731
             p.navigation_bar = ft.NavigationBar(
                 selected_index=min(self.index, BOTTOM_SLOTS),
                 destinations=[ft.NavigationBarDestination(icon=d.icon, label=d.label)
                               for d in self.dests[:BOTTOM_SLOTS]] +
-                             [ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")],
+                             [ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label=_t("Settings"))],
                 on_change=bar_pick)
             p.drawer = ft.NavigationDrawer(
                 selected_index=self.index,
@@ -408,7 +427,7 @@ class Shell:
                 on_change=drawer_pick)
             if self.key in FAB_KEYS:
                 p.floating_action_button = ft.FloatingActionButton(
-                    icon=ft.Icons.SMART_TOY, tooltip="AI assistant", on_click=lambda _: self.open_chat())
+                    icon=ft.Icons.SMART_TOY, tooltip=_t("AI assistant"), on_click=lambda _: self.open_chat())
             p.add(ft.SafeArea(expand=True, content=main_col))
         self._sync_poller()
         p.update()

@@ -6,6 +6,7 @@ from typing import Awaitable, Callable
 
 import flet as ft
 
+from services.i18n import translate
 from ..theme import MIN_TAP, RADIUS, SPACE
 
 
@@ -101,11 +102,28 @@ def card(content: ft.Control) -> ft.Container:
 
 
 class ConnectionBanner(ft.Container):
-    """Shown whenever the SSH session is not connected."""
+    """Shown whenever the SSH session is not connected.
 
-    def __init__(self, on_reconnect: Callable[[], Awaitable | None]) -> None:
-        self._label = ft.Text("Not connected", expand=True)
-        self._btn = ft.TextButton("Reconnect", height=MIN_TAP)
+    Picks up Persian translations automatically when the user's language is
+    'fa' so the banner reads «در حال اتصال…» / «در حال اتصال مجدد…» instead
+    of the English text.
+    """
+
+    # English status → Persian translation key, used when language=fa.
+    # The Persian strings all live in services/i18n.TRANSLATIONS.
+    _STATUS_LABELS = {
+        "connecting": "Connecting…",
+        "reconnecting": "Connection lost, reconnecting…",
+        "disconnected": "Not connected",
+        "connected": "Connected",
+    }
+
+    def __init__(self, on_reconnect: Callable[[], Awaitable | None],
+                 language: str = "en") -> None:
+        self._lang = language
+        self._t = lambda s: translate(s, language)  # noqa: E731
+        self._label = ft.Text(self._t("Not connected"), expand=True)
+        self._btn = ft.TextButton(self._t("Reconnect"), height=MIN_TAP)
 
         async def click(_):
             res = on_reconnect()
@@ -117,12 +135,20 @@ class ConnectionBanner(ft.Container):
             padding=ft.Padding.symmetric(horizontal=SPACE),
             bgcolor=ft.Colors.ERROR_CONTAINER, visible=True)
 
+    def set_language(self, language: str) -> None:
+        """Switch the banner's language without rebuilding. Called when the
+        user changes language in Settings."""
+        self._lang = language
+        self._t = lambda s: translate(s, language)  # noqa: E731
+
     def set_status(self, status: str) -> None:
         self.visible = status != "connected"
-        self._label.value = {"connecting": "Connecting…",
-                             "reconnecting": "Connection lost, reconnecting…"
-                             }.get(status, "Not connected")
+        # Look up the human-readable label, translated.
+        label_key = self._STATUS_LABELS.get(status, "Not connected")
+        self._label.value = self._t(label_key)
         self._btn.visible = status == "disconnected"
+        # Re-translate the button label too, in case it changed.
+        self._btn.text = self._t("Reconnect")
         try:
             self.update()
         except Exception:  # noqa: BLE001  (not yet mounted)
