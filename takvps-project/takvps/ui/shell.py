@@ -200,6 +200,9 @@ class Shell:
         if self.key in LIVE_KEYS:
             self.body.content = self.dests[self.index].build()
             self.page.update()
+        # Also refresh the side panel if it's open
+        if self.panel:
+            self.render()
 
     def on_status(self, st) -> None:
         self.banner.set_status(st.value if isinstance(st, Status) else str(st))

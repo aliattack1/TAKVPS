@@ -80,6 +80,10 @@ class TerminalController:
         # them without depending on the remote shell's history file.
         self.cmd_history: list[str] = []
         self.cmd_history_idx: int = -1     # -1 = not browsing history
+        # Track the terminal's current working directory so the file browser
+        # can sync to it when the side panel is open.
+        self.last_cwd: str = ""
+        self._pending_cwd_check: bool = False
 
     # ---------------------------------------------------------------- sessions
     @property
@@ -371,9 +375,11 @@ class TerminalController:
         if key == "Enter":
             self.send_key("enter")
             # capture the current input line for in-app history.
-            # We read the last line of the terminal screen (the input line).
             self._capture_cmd_line()
             self.cmd_history_idx = -1     # reset browsing
+            # After Enter, check if the cwd might have changed (cd command)
+            self._pending_cwd_check = True
+            self.page.run_task(self._check_cwd_after_enter)
             return
         if key == "Backspace":
             self.send_key("backspace")
@@ -425,11 +431,48 @@ class TerminalController:
             except Exception:  # noqa: BLE001
                 pass
         elif self.view:
-            # Re-focus the output container so keyboard events are captured
-            # immediately on page switch. The output Container has on_tap_down
-            # which calls _on_tap_down → but we also need focus for keyboard.
-            # On desktop, on_keyboard_event fires regardless of focus.
-            # On mobile, the hidden TextField handles soft-keyboard input.
+            pass
+
+    async def _check_cwd_after_enter(self) -> None:
+        """After Enter is pressed in the terminal, check if the cwd changed.
+        Uses the main SSH connection (not the terminal session) to run 'pwd'
+        silently. If the cwd changed and the file browser side panel is open,
+        update the file browser's path."""
+        import asyncio
+        await asyncio.sleep(0.5)     # wait for the command to execute
+        if not self._pending_cwd_check:
+            return
+        self._pending_cwd_check = False
+        if self.ctx.ssh.status.value != "connected":
+            return
+        try:
+            r = await self.ctx.ssh.run("pwd", timeout=5)
+            new_cwd = r.stdout.strip()
+            if new_cwd and new_cwd != self.last_cwd:
+                self.last_cwd = new_cwd
+                # If the file browser side panel is open, update its path
+                self._sync_file_browser(new_cwd)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _sync_file_browser(self, path: str) -> None:
+        """If the file browser side panel is open, navigate it to the given path."""
+        # Check if the shell has a files panel open
+        shell = self.ctx.page
+        # The file browser is in the shell's panel or in a dialog.
+        # We check via the files_state — if the panel is open, the shell
+        # will have a FileBrowser instance.
+        # The simplest approach: update files_state.path and call refresh
+        # via the ctx's navigate callback if the panel is open.
+        try:
+            # Check if shell panel is "files"
+            if hasattr(self.ctx, 'refresh_ui') and self.ctx.refresh_ui:
+                # Update the files_state path
+                self.ctx.files_state.path = path
+                # If the files page is the active page or panel, refresh it
+                # The shell's refresh() will rebuild the active page
+                self.ctx.refresh_ui()
+        except Exception:  # noqa: BLE001
             pass
 
     def on_resize(self) -> None:

@@ -93,6 +93,27 @@ class FileBrowser:
     def _connected(self) -> bool:
         return self.ctx.ssh.status.value == "connected"
 
+    def _open_terminal_here(self) -> None:
+        """Open a new terminal session and cd into the current folder."""
+        if not self._connected():
+            toast(self.page, "Not connected.", error=True)
+            return
+        # Navigate to the terminal page and start a session
+        self.ctx.navigate("terminal")
+        async def _start():
+            await self.ctx.terminal.ensure_session()
+            if self.ctx.terminal.session and self.ctx.terminal.session.alive:
+                # Send cd command to the current folder
+                import shlex
+                cmd = f"cd {shlex.quote(self.cwd)}\r"
+                self.ctx.terminal.send(cmd)
+                # Store the current terminal cwd so the file browser can sync
+                self.ctx.terminal.last_cwd = self.cwd
+                toast(self.page, f"Terminal opened in {self.cwd}")
+            else:
+                toast(self.page, "Couldn't open a terminal session.", error=True)
+        self.page.run_task(_start)
+
     def _go(self, fn, *args) -> None:
         self.page.run_task(fn, *args)
 
@@ -188,6 +209,7 @@ class FileBrowser:
                 ft.PopupMenuItem(content=ft.Text("New file"), icon=ft.Icons.NOTE_ADD,
                                  on_click=lambda _: self._go(self.new_file))]),
             self._icon_btn(ft.Icons.UPLOAD, "Upload", lambda _: self._go(self.upload)),
+            self._icon_btn(ft.Icons.TERMINAL, "Open terminal here", lambda _: self._open_terminal_here()),
             self._icon_btn(ft.Icons.STAR, "Bookmark this folder", lambda _: self._toggle_bookmark()),
             self._icon_btn(ft.Icons.DELETE_SWEEP, "Recycle bin", lambda _: self._go(self.open_recycle_bin)),
             self._icon_btn(ft.Icons.SWAP_VERT, "Transfers", lambda _: open_transfers(self.ctx)),
