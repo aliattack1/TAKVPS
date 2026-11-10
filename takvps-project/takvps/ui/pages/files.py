@@ -858,7 +858,7 @@ class FileBrowser:
         if not items:
             toast(self.page, self._t("The picker didn't provide file paths on this platform."), error=True)
             return
-        if not await self.ctx.safe_confirm(self._t("Upload"), f"{len(items)} {self._t("file(s)")} {self._t("to")} {self.cwd}"):
+        if not await self.ctx.safe_confirm(self._t("Upload"), f"{len(items)} {self._t('file(s)')} {self._t('to')} {self.cwd}"):
             return
         existing = {e.name for e in self.entries}
         conflicts = [n for n, _ in items if n in existing]
