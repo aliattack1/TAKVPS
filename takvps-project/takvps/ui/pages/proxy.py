@@ -120,7 +120,9 @@ class ProxyView:
                 self.page.update()
 
             result = ft.TextField(multiline=True, min_lines=6, max_lines=10,
-                                   border_radius=8, text_size=10, font_family="monospace")
+                                   border_radius=8,
+                                   text_style=ft.TextStyle(font_family="monospace", size=10),
+                                   read_only=True)
             for f in [domain_field] + extra:
                 f.on_change = gen
             gen()

@@ -281,7 +281,7 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
             toast(ctx.page, err, error=True)
             return
         # Confirm before writing.
-        if not await ctx.safe_confirm("Install public key",
+        if not await ctx.safe_confirm(_t("Install public key"),
                                        f"Append this key to {auth_file}?\n\n{pub_key_line}"):
             return
         # Install: mkdir + append.

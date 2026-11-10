@@ -487,7 +487,7 @@ class FileBrowser:
             toast(self.page, err, error=True)
             return
         path = F.join(self.cwd, name)
-        if not await self.ctx.safe_confirm("Create", path):
+        if not await self.ctx.safe_confirm(self._t("Create"), path):
             return
         try:
             if await self.ctx.ssh.exists(path):
@@ -709,7 +709,7 @@ class FileBrowser:
     # ------------------------------------------------------------ paste
     async def paste(self) -> None:
         clip, mode, ok, skipped = list(self.st.clip), self.st.clip_mode, 0, []
-        if not await self.ctx.safe_confirm("Paste", f"{len(clip)} item(s) ({mode}) into {self.cwd}"):
+        if not await self.ctx.safe_confirm(self._t("Paste"), f"{len(clip)} {self._t('item(s)')} ({mode}) {self._t('into')} {self.cwd}"):
             return
         for src in clip:
             name = F.basename(src)
@@ -795,7 +795,7 @@ class FileBrowser:
             FT.FolderTransferPlan("down", "summary", "", "", [], [
                 FT.TreeNode(rel=f"f{i}", is_dir=False, size=sz) for i, (_, _, sz) in enumerate(all_files)
             ], total_bytes))
-        if not await self.ctx.safe_confirm("Download",
+        if not await self.ctx.safe_confirm(self._t("Download"),
                                           f"{total_files} item(s) · {summary}\n→ {dest_dir}"):
             return
         # Create the local dirs first (mkdir is cheap; doing it up-front avoids races
@@ -858,7 +858,7 @@ class FileBrowser:
         if not items:
             toast(self.page, self._t("The picker didn't provide file paths on this platform."), error=True)
             return
-        if not await self.ctx.safe_confirm("Upload", f"{len(items)} file(s) to {self.cwd}"):
+        if not await self.ctx.safe_confirm(self._t("Upload"), f"{len(items)} {self._t("file(s)")} {self._t("to")} {self.cwd}"):
             return
         existing = {e.name for e in self.entries}
         conflicts = [n for n, _ in items if n in existing]
@@ -926,7 +926,7 @@ class FileBrowser:
             except OSError:
                 files.append(path)     # treat as file if we can't stat
         total = len(files) + len(folders)
-        if not await self.ctx.safe_confirm("Upload dropped items",
+        if not await self.ctx.safe_confirm(self._t("Upload dropped items"),
                                           f"{total} item(s) dropped onto {self.cwd}"
                                           + (f" ({len(folders)} folder{'s' if len(folders) != 1 else ''})" if folders else "")):
             return
@@ -1045,7 +1045,7 @@ class FileBrowser:
             if len(t) != 3 or any(ch not in "01234567" for ch in t):
                 toast(self.page, self._t("Enter 3 octal digits, e.g. 644."), error=True)
                 return
-            if not await self.ctx.safe_confirm("Change permissions", f"{e.name} → {t}"):
+            if not await self.ctx.safe_confirm(self._t("Change permissions"), f"{e.name} → {t}"):
                 return
             try:
                 await self.ctx.ssh.chmod(e.path, (mode & 0o7000) | int(t, 8))

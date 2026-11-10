@@ -4312,6 +4312,12 @@ TRANSLATIONS = {
     "sudo": "sudo",
     "uptime": "uptime",
     "e.g. Docker": "مثلاً Docker",
+    "Upload dropped items": "آپلود موارد رها‌شده",
+    "Change permissions": "تغییر مجوزها",
+    "Install public key": "نصب کلید عمومی",
+    "item(s)": "مورد",
+    "into": "در",
+    "file(s)": "فایل",
 }
 
 

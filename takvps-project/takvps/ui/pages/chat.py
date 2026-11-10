@@ -860,7 +860,7 @@ def open_profile_editor(ctx: AppContext, existing: Optional[AIProfile], done: Ca
                             on_select=lambda e: (setattr(model, "value", e.control.value), page.update()))
     temp = ft.Slider(min=0, max=2, divisions=20, value=p.temperature, label="{value}")
     max_tok = ft.TextField(label=_t("Max tokens"), value=str(p.max_tokens), keyboard_type=ft.KeyboardType.NUMBER)
-    headers = ft.TextField(label=self._t("Custom headers (one “Name: value” per line)"), multiline=True, min_lines=2,
+    headers = ft.TextField(label=_t("Custom headers (one “Name: value” per line)"), multiline=True, min_lines=2,
                            max_lines=4, value="\n".join(f"{k}: {v}" for k, v in p.headers.items()))
     result = ft.Text("", size=12)
 
