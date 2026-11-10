@@ -652,6 +652,33 @@ TRANSLATIONS = {
     "قبل از خروج از دستگاه با رمز عبور شما دوباره رمزگذاری می‌شوند. از رمز عبور قوی استفاده کنید "
     "که فراموش نمی‌کنید — راه بازیابی وجود ندارد.",
     "Client-only SSH/VPS manager": "مدیر SSH/VPS فقط کلاینت",
+
+    # ---- Export / Import bundle dialogs ----
+    "Export bundle": "خروجی بسته",
+    "Export failed:": "خروجی ناموفق بود:",
+    "Bundle copied to clipboard.": "بسته در کلیپ‌بورد کپی شد.",
+    "Couldn't access the clipboard.": "دسترسی به کلیپ‌بورد ممکن نشد.",
+    "Encrypted bundle ({n} chars). Copy this text and save it "
+    "somewhere safe — it contains all your decrypted secrets, encrypted "
+    "with your passphrase.":
+    "بسته رمزگذاری‌شده ({n} نویسه). این متن را کپی کرده و در "
+    "مکان امنی ذخیره کنید — شامل تمام اسرای رمزگشایی‌شده شماست که با "
+    "رمز عبور شما رمزگذاری شده‌اند.",
+    "Import bundle": "وارد کردن بسته",
+    "Paste the bundle text here…": "متن بسته را اینجا جای‌گذاری کنید…",
+    "Paste the bundle text first.": "ابتدا متن بسته را جای‌گذاری کنید.",
+    "This will ADD to your existing data (nothing is deleted). Continue?":
+    "این کار به داده‌های موجود شما اضافه می‌کند (هیچ چیزی حذف نمی‌شود). ادامه؟",
+    "Import failed:": "وارد کردن ناموفق بود:",
+    "Imported:": "وارد شد:",
+    "Passphrase": "رمز عبور",
+    "Choose a strong passphrase. There is no recovery if you forget it.":
+    "یک رمز عبور قوی انتخاب کنید. در صورت فراموشی راه بازیابی وجود ندارد.",
+    "Passphrase must be at least 4 characters.":
+    "رمز عبور باید حداقل ۴ نویسه باشد.",
+    "Error:": "خطا:",
+    "Copy": "کپی",
+
     "Immediately": "بلافاصله",
     "1 minute": "۱ دقیقه",
     "5 minutes": "۵ دقیقه",
