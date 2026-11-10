@@ -542,7 +542,10 @@ TRANSLATIONS = {
     "This page has no recent pinned items.": "این صفحه مورد سنجاق‌شده اخیری ندارد.",
     "This page has no recent items.": "این صفحه مورد اخیری ندارد.",
 
-    # ---- First-run tour ----
+    # ---- First-run tour + language picker ----
+    "Choose your language": "زبان خود را انتخاب کنید",
+    "You can change this later in Settings.": "بعداً می‌توانید این را در تنظیمات تغییر دهید.",
+    "Language / زبان": "زبان / Language",
     "Connect a server":
     "اتصال به سرور",
     "Go to the Servers page and tap Add. Enter the host, port, username, and password or SSH key. "

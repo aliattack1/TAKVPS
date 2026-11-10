@@ -287,7 +287,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton(_t("App page"), icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v1.4.0 · {_t('Client-only SSH/VPS manager')}",
+        ft.Text(f"TAKVPS v1.4.1 · {_t('Client-only SSH/VPS manager')}",
                 size=11, opacity=0.5),
     ])
 
@@ -314,7 +314,9 @@ def _export_bundle(ctx: AppContext) -> None:
         # The passphrase dialog was already popped by _ask_passphrase's confirm().
         # Show the result in a NEW dialog.
         field = ft.TextField(value=blob, multiline=True, min_lines=6, max_lines=12,
-                              border_radius=8, text_size=10, font_family="monospace")
+                              border_radius=8,
+                              text_style=ft.TextStyle(font_family="monospace", size=10),
+                              read_only=True)
 
         async def copy_blob(_) -> None:
             try:
@@ -349,8 +351,8 @@ def _import_bundle(ctx: AppContext) -> None:
     """Paste a bundle blob, enter the passphrase, restore everything."""
     page = ctx.page
     blob_field = ft.TextField(hint_text="Paste the bundle text here…", multiline=True,
-                               min_lines=4, max_lines=8, border_radius=8, text_size=10,
-                               font_family="monospace")
+                               min_lines=4, max_lines=8, border_radius=8,
+                               text_style=ft.TextStyle(font_family="monospace", size=10))
 
     async def do_import(passphrase: str) -> None:
         from services.app_bundle import decrypt_bundle, bundle_meta, apply_bundle
