@@ -1,0 +1,1067 @@
+     1→"""File manager UI: used as a tab, a docked side panel, or a phone dialog."""
+     2→from __future__ import annotations
+     3→
+     4→import os
+     5→import posixpath
+     6→import stat as st_mod
+     7→from typing import Callable, Optional
+     8→
+     9→import flet as ft
+    10→
+    11→from core.errors import TakError
+    12→from core.fmt import fmt_mtime, human_size
+    13→from core.models import RemoteEntry
+    14→from services import envfile as ENV
+    15→from services import files as F
+    16→from services import recyclebin as RB
+    17→from services import folder_transfer as FT
+    18→from services.i18n import translate, to_persian_digits, looks_technical
+    19→from services.transfers import unique_local_path
+    20→from storage.settings import resolve_download_dir
+    21→from .. import theme
+    22→from ..components.common import confirm, toast
+    23→from ..context import AppContext
+    24→from .transfers import open_transfers
+    25→
+    26→MAX_RENDER = 400
+    27→# Sort key → English label. The label is run through translate() at render
+    28→# time so Persian users see "نام", "اندازه", "تاریخ تغییر", "نوع".
+    29→_SORTS = (("name", "Name"), ("size", "Size"), ("date", "Date modified"), ("type", "Type"))
+    30→
+    31→
+    32→def _kv(label: str, value) -> ft.Control:
+    33→    val = value if isinstance(value, ft.Control) else ft.Text(str(value), selectable=True)
+    34→    return ft.Row([ft.Text(label, opacity=0.7, width=90), ft.Container(val, expand=True)],
+    35→                  vertical_alignment=ft.CrossAxisAlignment.START)
+    36→
+    37→
+    38→class FileBrowser:
+    39→    def __init__(self, ctx: AppContext, compact: bool = False,
+    40→                 on_close: Optional[Callable[[], None]] = None) -> None:
+    41→        self.ctx, self.page, self.st, self.s = ctx, ctx.page, ctx.files_state, ctx.store.data
+    42→        self.compact, self.on_close = compact, on_close
+    43→        # Persian translation helper bound to the user's language. Using a
+    44→        # short alias keeps the render code readable.
+    45→        self._lang = ctx.store.data.language
+    46→        self._t = lambda s: translate(s, self._lang)  # noqa: E731
+    47→        self.entries: list[RemoteEntry] = list(self.st.cache.get(self.st.path, []))
+    48→        self.selected: dict[str, RemoteEntry] = {}
+    49→        self.select_mode = False
+    50→        self.query = ""
+    51→        self.loading = False
+    52→        self._gen = 0
+    53→        self._picker = None
+    54→
+    55→        self.progress = ft.ProgressBar(visible=False)
+    56→        # Transfer status bar: shows active uploads/downloads with progress.
+    57→        self.transfer_bar = ft.Container(visible=False, padding=ft.Padding.symmetric(horizontal=theme.SPACE, vertical=4),
+    58→                                         bgcolor=ft.Colors.SECONDARY_CONTAINER)
+    59→        self.transfer_progress = ft.ProgressBar(visible=False, height=6)
+    60→        self.transfer_label = ft.Text("", size=11, no_wrap=True, opacity=0.8)
+    61→        self.bookmark_bar = ft.Container(visible=False, padding=ft.Padding.symmetric(horizontal=theme.SPACE, vertical=2),
+    62→                                         bgcolor=ft.Colors.TERTIARY_CONTAINER)
+    63→        self.crumbs = ft.Row(scroll=ft.ScrollMode.AUTO, auto_scroll=True, spacing=0)
+    64→        self.search = ft.TextField(hint_text=self._t("Filter this folder"), dense=True, visible=False,
+    65→                                   prefix_icon=ft.Icons.SEARCH, on_change=self._on_query)
+    66→        self.paste_bar = ft.Container(visible=False, padding=theme.SPACE,
+    67→                                      bgcolor=ft.Colors.SECONDARY_CONTAINER)
+    68→        self.sel_bar = ft.Container(visible=False, padding=ft.Padding.symmetric(horizontal=theme.SPACE),
+    69→                                    bgcolor=ft.Colors.SECONDARY_CONTAINER)
+    70→        self.list = ft.ListView(expand=True, spacing=0)
+    71→        self.toolbar = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=0)
+    72→        self.control = ft.Column(
+    73→            [self.progress, ft.Container(self.crumbs, padding=ft.Padding.symmetric(horizontal=4)),
+    74→             self.toolbar, ft.Container(self.search, padding=ft.Padding.symmetric(horizontal=theme.SPACE)),
+    75→             self.transfer_bar, self.transfer_progress, self.transfer_label,
+    76→             self.bookmark_bar,
+    77→             self.paste_bar, self.list, self.sel_bar], expand=True, spacing=0)
+    78→        self._render()
+    79→        if ctx.ssh.status.value == "connected":
+    80→            self.page.run_task(self.load)
+    81→        # hook the OS-level drop event (desktop only; no-op on mobile).
+    82→        self.attach_drop_zone()
+    83→        # register a transfer-tick callback so the transfer progress bar updates.
+    84→        ctx._files_transfer_tick = self._on_transfer_tick
+    85→
+    86→    def _t_count(self, n: int, singular: str, plural: str = "") -> str:
+    87→        """Format an item count in the user's language.
+    88→
+    89→        For Persian, ordinal counts are written with Persian-Indic digits
+    90→        (e.g. "۳ سرور"). For English, plain Western digits.
+    91→        """
+    92→        word = singular if n == 1 else (plural or singular)
+    93→        if self._lang == "fa":
+    94→            # Looks technical? Keep Western. Otherwise Persian digits.
+    95→            n_str = str(n) if looks_technical(str(n)) else to_persian_digits(str(n))
+    96→            return f"{n_str} {self._t(word)}"
+    97→        return f"{n} {word}"
+    98→
+    99→    def _on_transfer_tick(self) -> None:
+   100→        """Called by ctx._transfers_changed when the transfer queue changes.
+   101→        Updates the progress bar and auto-refreshes when uploads finish."""
+   102→        self._update_transfer_status()
+   103→        try:
+   104→            self.page.update()
+   105→        except Exception:  # noqa: BLE001
+   106→            pass
+   107→
+   108→    # ------------------------------------------------------------ small helpers
+   109→    @property
+   110→    def cwd(self) -> str:
+   111→        return self.st.path or "/"
+   112→
+   113→    def _connected(self) -> bool:
+   114→        return self.ctx.ssh.status.value == "connected"
+   115→
+   116→    def _open_terminal_here(self) -> None:
+   117→        """Open a new terminal session and cd into the current folder."""
+   118→        if not self._connected():
+   119→            toast(self.page, "Not connected.", error=True)
+   120→            return
+   121→        # Navigate to the terminal page and start a session
+   122→        self.ctx.navigate("terminal")
+   123→        async def _start():
+   124→            await self.ctx.terminal.ensure_session()
+   125→            if self.ctx.terminal.session and self.ctx.terminal.session.alive:
+   126→                # Send cd command to the current folder
+   127→                import shlex
+   128→                cmd = f"cd {shlex.quote(self.cwd)}\r"
+   129→                self.ctx.terminal.send(cmd)
+   130→                # Store the current terminal cwd so the file browser can sync
+   131→                self.ctx.terminal.last_cwd = self.cwd
+   132→                toast(self.page, f"Terminal opened in {self.cwd}")
+   133→            else:
+   134→                toast(self.page, "Couldn't open a terminal session.", error=True)
+   135→        self.page.run_task(_start)
+   136→
+   137→    def _go(self, fn, *args) -> None:
+   138→        self.page.run_task(fn, *args)
+   139→
+   140→    def _refresh_ui(self) -> None:
+   141→        self._render()
+   142→        self._update_transfer_status()
+   143→        self.page.update()
+   144→
+   145→    def _err(self, e: Exception) -> None:
+   146→        toast(self.page, getattr(e, "message", None) or str(e), error=True)
+   147→
+   148→    def _update_transfer_status(self) -> None:
+   149→        """Show a progress bar for active transfers and auto-refresh after they finish."""
+   150→        active = [t for t in self.ctx.transfers.items if t.active]
+   151→        if active:
+   152→            # Show progress for the current transfer.
+   153→            t = active[0]
+   154→            self.transfer_bar.visible = True
+   155→            self.transfer_progress.visible = True
+   156→            self.transfer_label.visible = True
+   157→            if t.total:
+   158→                self.transfer_progress.value = t.done / t.total
+   159→                pct = int(t.done / t.total * 100)
+   160→                self.transfer_label.value = f"{'↑' if t.kind == 'up' else '↓'} {t.name} · {pct}%"
+   161→            else:
+   162→                self.transfer_progress.value = None    # indeterminate
+   163→                self.transfer_label.value = f"{'↑' if t.kind == 'up' else '↓'} {t.name}…"
+   164→        else:
+   165→            self.transfer_bar.visible = False
+   166→            self.transfer_progress.visible = False
+   167→            self.transfer_label.visible = False
+   168→            # Check if any transfers just finished → auto-refresh the file list.
+   169→            finished = [t for t in self.ctx.transfers.items if not t.active and not getattr(t, "_refreshed", False)]
+   170→            if finished:
+   171→                for t in finished:
+   172→                    t._refreshed = True    # type: ignore[attr-defined]
+   173→                # Auto-refresh the file list to show newly uploaded/downloaded files.
+   174→                self.page.run_task(self.load, self.cwd)
+   175→
+   176→    # ------------------------------------------------------------ loading
+   177→    async def load(self, path: Optional[str] = None) -> None:
+   178→        if not self._connected():
+   179→            self._refresh_ui()
+   180→            return
+   181→        target = path or self.st.path or (self.ctx.ssh.home if self._connected() else "/")
+   182→        self._gen += 1
+   183→        gen = self._gen
+   184→        self.loading = True
+   185→        self._refresh_ui()
+   186→        try:
+   187→            entries = await self.ctx.ssh.listdir(target)
+   188→        except TakError as e:
+   189→            if gen == self._gen:
+   190→                self.loading = False
+   191→                self._err(e)
+   192→                self._refresh_ui()
+   193→            return
+   194→        if gen != self._gen:
+   195→            return                                         # a newer navigation won
+   196→        self.st.path = F.normalize(target)
+   197→        self.st.cache[self.st.path] = entries
+   198→        self.entries, self.loading = entries, False
+   199→        self.selected.clear()
+   200→        self.select_mode = False
+   201→        self.query = ""
+   202→        self.search.value = ""
+   203→        self._refresh_ui()
+   204→
+   205→    # ------------------------------------------------------------ rendering
+   206→    def _icon_btn(self, icon, tip, fn) -> ft.Control:
+   207→        return ft.IconButton(icon, tooltip=self._t(tip), on_click=fn, width=44, height=44)
+   208→
+   209→    def _render(self) -> None:
+   210→        s = self.s
+   211→        self.progress.visible = self.loading
+   212→        self._render_bookmarks()
+   213→        # toolbar
+   214→        sort_items = [ft.PopupMenuItem(
+   215→            content=ft.Text(self._t(label) + ("  ✓" if s.files_sort == key else "")),
+   216→            on_click=lambda _, k=key: self._set_sort(k)) for key, label in _SORTS]
+   217→        sort_items.append(ft.PopupMenuItem(
+   218→            content=ft.Text(self._t("Reverse order") + ("  ✓" if s.files_reverse else "")),
+   219→            on_click=lambda _: self._toggle_reverse()))
+   220→        tools = [
+   221→            self._icon_btn(ft.Icons.REFRESH, "Refresh", lambda _: self._go(self.load, self.cwd)),
+   222→            self._icon_btn(ft.Icons.SEARCH, "Filter", lambda _: self._toggle_search()),
+   223→            ft.PopupMenuButton(icon=ft.Icons.SORT, tooltip=self._t("Sort"), items=sort_items),
+   224→            self._icon_btn(ft.Icons.VISIBILITY if s.files_hidden else ft.Icons.VISIBILITY_OFF,
+   225→                           "Hidden files", lambda _: self._toggle_hidden()),
+   226→            ft.PopupMenuButton(icon=ft.Icons.ADD, tooltip=self._t("New"), items=[
+   227→                ft.PopupMenuItem(content=ft.Text(self._t("New folder")), icon=ft.Icons.CREATE_NEW_FOLDER,
+   228→                                 on_click=lambda _: self._go(self.new_folder)),
+   229→                ft.PopupMenuItem(content=ft.Text(self._t("New file")), icon=ft.Icons.NOTE_ADD,
+   230→                                 on_click=lambda _: self._go(self.new_file))]),
+   231→            self._icon_btn(ft.Icons.UPLOAD, "Upload", lambda _: self._go(self.upload)),
+   232→            self._icon_btn(ft.Icons.TERMINAL, "Open terminal here", lambda _: self._open_terminal_here()),
+   233→            self._icon_btn(ft.Icons.STAR, "Bookmark this folder", lambda _: self._toggle_bookmark()),
+   234→            self._icon_btn(ft.Icons.DELETE_SWEEP, "Recycle bin", lambda _: self._go(self.open_recycle_bin)),
+   235→            self._icon_btn(ft.Icons.SWAP_VERT, "Transfers", lambda _: open_transfers(self.ctx)),
+   236→        ]
+   237→        if self.compact and self.on_close:
+   238→            tools.append(self._icon_btn(ft.Icons.CLOSE, "Close", lambda _: self.on_close()))
+   239→        self.toolbar.controls = tools
+   240→
+   241→        # breadcrumbs — direction is handled by Flet's page-level RTL flag,
+   242→        # but the separator icon must mirror. chevron_right in RTL becomes
+   243→        # chevron_left automatically because we set page.rtl=True.
+   244→        crumbs: list[ft.Control] = []
+   245→        for i, (label, p) in enumerate(F.breadcrumbs(self.cwd)):
+   246→            if i:
+   247→                crumbs.append(ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, opacity=0.5))
+   248→            crumbs.append(ft.TextButton(label, on_click=lambda _, p=p: self._go(self.load, p)))
+   249→        self.crumbs.controls = crumbs
+   250→
+   251→        # list
+   252→        if not self._connected() and not self.entries:
+   253→            self.list.controls = [ft.Container(padding=24, content=ft.Text(
+   254→                self._t("Not connected. Connect to a server to browse its files."),
+   255→                text_align=ft.TextAlign.CENTER, opacity=0.7))]
+   256→        else:
+   257→            ents = F.sort_entries(F.filter_entries(self.entries, self.query, s.files_hidden),
+   258→                                  s.files_sort, s.files_reverse)
+   259→            tiles: list[ft.Control] = []
+   260→            if self.cwd != "/":
+   261→                tiles.append(ft.ListTile(
+   262→                    leading=ft.Icon(ft.Icons.ARROW_UPWARD), title=ft.Text(".."),
+   263→                    on_click=lambda _: self._go(self.load, F.parent(self.cwd))))
+   264→            tiles += [self._tile(e) for e in ents[:MAX_RENDER]]
+   265→            if len(ents) > MAX_RENDER:
+   266→                # Use Persian digits for the count since file counts are
+   267→                # ordinal UI numbers (not technical values like ports/IPs).
+   268→                shown = to_persian_digits(str(MAX_RENDER)) if self._lang == "fa" else str(MAX_RENDER)
+   269→                total = to_persian_digits(str(len(ents))) if self._lang == "fa" else str(len(ents))
+   270→                msg = (f"{self._t('Showing')} {shown} {self._t('of')} {total} "
+   271→                       f"{self._t('items.')}\n{self._t('Use the filter to narrow down.')}")
+   272→                tiles.append(ft.Container(padding=16, content=ft.Text(
+   273→                    msg, size=12, opacity=0.7)))
+   274→            if not ents:
+   275→                tiles.append(ft.Container(padding=24, content=ft.Text(
+   276→                    self._t("No matching items.") if self.query else self._t("This folder is empty."),
+   277→                    opacity=0.7)))
+   278→            self.list.controls = tiles
+   279→
+   280→        # paste bar
+   281→        n = len(self.st.clip)
+   282→        self.paste_bar.visible = n > 0
+   283→        if n:
+   284→            verb = "move" if self.st.clip_mode == "move" else "copy"
+   285→            self.paste_bar.content = ft.Row([
+   286→                ft.Icon(ft.Icons.CONTENT_PASTE), ft.Text(f"{n} item(s) to {verb}", expand=True),
+   287→                ft.TextButton("Paste here", on_click=lambda _: self._go(self.paste)),
+   288→                ft.IconButton(ft.Icons.CLOSE, width=44, height=44,
+   289→                              on_click=lambda _: self._clear_clip())])
+   290→        # selection bar
+   291→        k = len(self.selected)
+   292→        self.sel_bar.visible = self.select_mode and k > 0
+   293→        if self.sel_bar.visible:
+   294→            one = k == 1
+   295→            ents_sel = list(self.selected.values())
+   296→            more = ft.PopupMenuButton(items=[
+   297→                ft.PopupMenuItem(content=ft.Text("Rename"), icon=ft.Icons.EDIT,
+   298→                                 on_click=lambda _: self._go(self.rename, ents_sel[0])),
+   299→                ft.PopupMenuItem(content=ft.Text("Permissions"), icon=ft.Icons.LOCK,
+   300→                                 on_click=lambda _: self.chmod_dialog(ents_sel[0])),
+   301→                ft.PopupMenuItem(content=ft.Text("Properties"), icon=ft.Icons.INFO,
+   302→                                 on_click=lambda _: self.properties(ents_sel[0]))]) if one else ft.Container()
+   303→            self.sel_bar.content = ft.Row([
+   304→                ft.Text(f"{k} selected", expand=True),
+   305→                self._icon_btn(ft.Icons.DOWNLOAD, "Download (files & folders)", lambda _: self.download(ents_sel)),
+   306→                self._icon_btn(ft.Icons.CONTENT_COPY, "Copy", lambda _: self._set_clip(ents_sel, "copy")),
+   307→                self._icon_btn(ft.Icons.CONTENT_CUT, "Move", lambda _: self._set_clip(ents_sel, "move")),
+   308→                self._icon_btn(ft.Icons.DELETE, "Delete", lambda _: self.delete(ents_sel)),
+   309→                more,
+   310→                self._icon_btn(ft.Icons.CLOSE, "Clear selection", lambda _: self._clear_selection())], scroll=ft.ScrollMode.AUTO)
+   311→
+   312→    def _tile(self, e: RemoteEntry) -> ft.Control:
+   313→        sel = e.path in self.selected
+   314→        if self.select_mode:
+   315→            leading: ft.Control = ft.Checkbox(value=sel, on_change=lambda _, e=e: self._toggle(e))
+   316→        else:
+   317→            icon = (ft.Icons.FOLDER if e.is_dir else ft.Icons.LINK if e.is_link
+   318→                    else ft.Icons.INSERT_DRIVE_FILE)
+   319→            leading = ft.Icon(icon, color=ft.Colors.AMBER if e.is_dir else None)
+   320→        sub = " · ".join(["—" if e.is_dir else human_size(e.size), fmt_mtime(e.mtime),
+   321→                          F.perms_string(e.perms, e.is_dir, e.is_link)])
+   322→        trailing = None if self.select_mode else ft.PopupMenuButton(items=self._row_menu(e))
+   323→        return ft.ListTile(
+   324→            leading=leading, title=ft.Text(e.name, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+   325→            subtitle=ft.Text(sub, size=11, no_wrap=True), trailing=trailing, selected=sel,
+   326→            on_click=lambda _, e=e: self._click(e), on_long_press=lambda _, e=e: self._long(e))
+   327→
+   328→    def _row_menu(self, e: RemoteEntry) -> list[ft.Control]:
+   329→        def item(label, icon, fn):
+   330→            return ft.PopupMenuItem(content=ft.Text(label), icon=icon, on_click=fn)
+   331→        items = []
+   332→        if not e.is_dir and ENV.looks_like_env(e.name):
+   333→            items.append(item(".env editor (secrets masked)", ft.Icons.KEY, lambda _: self._open_env(e)))
+   334→        if not e.is_dir:
+   335→            items.append(item("Open in editor", ft.Icons.EDIT_NOTE, lambda _: self._go(self.open_in_editor, e)))
+   336→            items.append(item("Download", ft.Icons.DOWNLOAD, lambda _: self.download([e])))
+   337→        items += [item("Rename", ft.Icons.EDIT, lambda _: self._go(self.rename, e)),
+   338→                  item("Copy", ft.Icons.CONTENT_COPY, lambda _: self._set_clip([e], "copy")),
+   339→                  item("Move", ft.Icons.CONTENT_CUT, lambda _: self._set_clip([e], "move")),
+   340→                  item("Permissions", ft.Icons.LOCK, lambda _: self.chmod_dialog(e)),
+   341→                  item("Properties", ft.Icons.INFO, lambda _: self.properties(e)),
+   342→                  item("Delete", ft.Icons.DELETE, lambda _: self.delete([e]))]
+   343→        return items
+   344→
+   345→    # ------------------------------------------------------------ toolbar actions
+   346→    def _on_query(self, ev) -> None:
+   347→        self.query = ev.control.value or ""
+   348→        self._refresh_ui()
+   349→
+   350→    def _toggle_search(self) -> None:
+   351→        self.search.visible = not self.search.visible
+   352→        if not self.search.visible:
+   353→            self.query, self.search.value = "", ""
+   354→        self._refresh_ui()
+   355→
+   356→    def _set_sort(self, key: str) -> None:
+   357→        self.s.files_sort = key
+   358→        self.ctx.store.save()
+   359→        self._refresh_ui()
+   360→
+   361→    def _toggle_reverse(self) -> None:
+   362→        self.s.files_reverse = not self.s.files_reverse
+   363→        self.ctx.store.save()
+   364→        self._refresh_ui()
+   365→
+   366→    def _toggle_hidden(self) -> None:
+   367→        self.s.files_hidden = not self.s.files_hidden
+   368→        self.ctx.store.save()
+   369→        self._refresh_ui()
+   370→
+   371→    # ------------------------------------------------------------ bookmarks
+   372→    def _toggle_bookmark(self) -> None:
+   373→        """Bookmark/unbookmark the current folder."""
+   374→        path = self.cwd
+   375→        bms = list(self.s.file_bookmarks)
+   376→        if path in bms:
+   377→            bms.remove(path)
+   378→            toast(self.page, f"Removed bookmark: {path}")
+   379→        else:
+   380→            bms.append(path)
+   381→            toast(self.page, f"Bookmarked: {path}")
+   382→        self.s.file_bookmarks = bms
+   383→        self.ctx.store.save()
+   384→        self._render_bookmarks()
+   385→        self.page.update()
+   386→
+   387→    def _render_bookmarks(self) -> None:
+   388→        """Render the bookmark bar with starred folders."""
+   389→        bms = list(self.s.file_bookmarks)
+   390→        if not bms or not self._connected():
+   391→            self.bookmark_bar.visible = False
+   392→            return
+   393→        chips: list[ft.Control] = [ft.Icon(ft.Icons.STAR, size=14, opacity=0.7)]
+   394→        for path in bms[:15]:
+   395→            name = path.rsplit("/", 1)[-1] or path
+   396→            chips.append(ft.Container(
+   397→                ink=True, on_click=lambda _, p=path: self._go(self.load, p),
+   398→                padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+   399→                border_radius=12, bgcolor=ft.Colors.PRIMARY_CONTAINER,
+   400→                content=ft.Text(name, size=10, no_wrap=True)))
+   401→        self.bookmark_bar.visible = True
+   402→        self.bookmark_bar.content = ft.Row(chips, spacing=4, scroll=ft.ScrollMode.AUTO)
+   403→
+   404→    # ------------------------------------------------------------ selection / clipboard
+   405→    def _click(self, e: RemoteEntry) -> None:
+   406→        if self.select_mode:
+   407→            self._toggle(e)
+   408→        else:
+   409→            self._go(self._tap, e)
+   410→
+   411→    def _long(self, e: RemoteEntry) -> None:
+   412→        self.select_mode = True
+   413→        self.selected[e.path] = e
+   414→        self._refresh_ui()
+   415→
+   416→    def _toggle(self, e: RemoteEntry) -> None:
+   417→        if e.path in self.selected:
+   418→            del self.selected[e.path]
+   419→        else:
+   420→            self.selected[e.path] = e
+   421→        if not self.selected:
+   422→            self.select_mode = False
+   423→        self._refresh_ui()
+   424→
+   425→    def _clear_selection(self) -> None:
+   426→        self.selected.clear()
+   427→        self.select_mode = False
+   428→        self._refresh_ui()
+   429→
+   430→    def _set_clip(self, entries: list[RemoteEntry], mode: str) -> None:
+   431→        self.st.clip, self.st.clip_mode = [e.path for e in entries], mode
+   432→        self.selected.clear()
+   433→        self.select_mode = False
+   434→        self._refresh_ui()
+   435→        toast(self.page, "Open the destination folder and tap “Paste here”.")
+   436→
+   437→    def _clear_clip(self) -> None:
+   438→        self.st.clip = []
+   439→        self._refresh_ui()
+   440→
+   441→    # ------------------------------------------------------------ open
+   442→    async def _tap(self, e: RemoteEntry) -> None:
+   443→        is_dir = e.is_dir
+   444→        if e.is_link:
+   445→            try:
+   446→                a = await self.ctx.ssh.stat(e.path)
+   447→                is_dir = st_mod.S_ISDIR(a.permissions or 0)
+   448→            except TakError:
+   449→                is_dir = False
+   450→        if is_dir:
+   451→            await self.load(e.path)
+   452→        else:
+   453→            await self.open_in_editor(e)
+   454→
+   455→    def _open_env(self, e: RemoteEntry) -> None:
+   456→        if self.compact and self.on_close:
+   457→            self.on_close()
+   458→        self.ctx.env_path = e.path
+   459→        self.ctx.navigate("envedit")
+   460→
+   461→    async def open_in_editor(self, e: RemoteEntry) -> None:
+   462→        try:
+   463→            head = await self.ctx.ssh.read_head(e.path, 4096)
+   464→        except TakError as ex:
+   465→            self._err(ex)
+   466→            return
+   467→        status, reason = F.check_editable(e.size, head)
+   468→        if status == "refuse":
+   469→            toast(self.page, reason, error=True)
+   470→        elif status == "warn":
+   471→            confirm(self.page, "Open anyway?", reason, lambda: self._launch(e.path), yes_label="Open")
+   472→        else:
+   473→            self._launch(e.path)
+   474→
+   475→    def _launch(self, path: str) -> None:
+   476→        if self.compact and self.on_close:
+   477→            self.on_close()                      # close the side panel / phone dialog first
+   478→        self.ctx.open_editor(path)
+   479→
+   480→    # ------------------------------------------------------------ create / rename
+   481→    async def _create(self, title: str, make) -> None:
+   482→        name = await self.ctx.ask_text(title, "Name", ok="Create")
+   483→        if name is None:
+   484→            return
+   485→        name = name.strip()
+   486→        if (err := F.valid_name(name)):
+   487→            toast(self.page, err, error=True)
+   488→            return
+   489→        path = F.join(self.cwd, name)
+   490→        if not await self.ctx.safe_confirm("Create", path):
+   491→            return
+   492→        try:
+   493→            if await self.ctx.ssh.exists(path):
+   494→                toast(self.page, f"“{name}” already exists.", error=True)
+   495→                return
+   496→            await make(path)
+   497→        except TakError as ex:
+   498→            self._err(ex)
+   499→            return
+   500→        await self.load(self.cwd)
+   501→
+   502→    async def new_folder(self) -> None:
+   503→        await self._create("New folder", self.ctx.ssh.mkdir)
+   504→
+   505→    async def new_file(self) -> None:
+   506→        await self._create("New file", lambda p: self.ctx.ssh.write_file(p, b"", keep_perms=False))
+   507→
+   508→    async def rename(self, e: RemoteEntry) -> None:
+   509→        new = await self.ctx.ask_text("Rename", "New name", ok="Rename", value=e.name)
+   510→        if new is None or new.strip() == e.name:
+   511→            return
+   512→        new = new.strip()
+   513→        if (err := F.valid_name(new)):
+   514→            toast(self.page, err, error=True)
+   515→            return
+   516→        dst = F.join(F.parent(e.path), new)
+   517→        if not await self.ctx.safe_confirm("Rename", f"{e.name} → {new}"):
+   518→            return
+   519→        try:
+   520→            if await self.ctx.ssh.exists(dst):
+   521→                toast(self.page, f"“{new}” already exists.", error=True)
+   522→                return
+   523→            await self.ctx.ssh.rename(e.path, dst)
+   524→        except TakError as ex:
+   525→            self._err(ex)
+   526→            return
+   527→        await self.load(self.cwd)
+   528→
+   529→    # ------------------------------------------------------------ delete
+   530→    def delete(self, entries: list[RemoteEntry]) -> None:
+   531→        """delete now goes to the recycle bin (~/.takvps-recycle/)
+   532→        so it can be restored. A "Permanently delete" option is offered too."""
+   533→        bad = [e for e in entries if F.is_protected(e.path, self.ctx.ssh.home)]
+   534→        if bad:
+   535→            toast(self.page, f"Refusing to delete “{bad[0].name}”: it is a system or home folder.", error=True)
+   536→            return
+   537→        # Also check the recyclebin's own protected list (the bin itself, root, etc.)
+   538→        for e in entries:
+   539→            blocked, reason = RB.is_protected(e.path, self.ctx.ssh.home)
+   540→            if blocked:
+   541→                toast(self.page, reason, error=True)
+   542→                return
+   543→        has_dir = any(e.is_dir for e in entries)
+   544→        what = f"“{entries[0].name}”" if len(entries) == 1 else f"{len(entries)} items"
+   545→        body = (f"Move {what} to the Recycle Bin? You can restore it from there."
+   546→                + (" Folders move recursively." if has_dir else ""))
+   547→
+   548→        def _to_bin() -> None:
+   549→            self.page.run_task(self._recycle_now, entries)
+   550→
+   551→        def _permanent() -> None:
+   552→            old_body = (f"Permanently delete {what}"
+   553→                        + (", including everything inside any folders" if has_dir else "")
+   554→                        + ". This CANNOT be undone (the recycle bin is bypassed).")
+   555→            confirm(self.page, "Permanently delete?", old_body, lambda: self._delete_now(entries),
+   556→                    typed="delete" if has_dir else None, yes_label="Delete forever")
+   557→
+   558→        # Use a custom dialog so we can offer both options side by side.
+   559→        dlg = ft.AlertDialog(
+   560→            scrollable=True,
+   561→            title=ft.Text("Delete?"), modal=True,
+   562→            content=ft.Container(width=360, content=ft.Text(body)),
+   563→            actions=[
+   564→                ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
+   565→                ft.TextButton("Delete forever", on_click=lambda _: (self.page.pop_dialog(), _permanent())),
+   566→                ft.FilledTonalButton("Move to bin", on_click=lambda _: (self.page.pop_dialog(), _to_bin())),
+   567→            ])
+   568→        self.page.show_dialog(dlg)
+   569→
+   570→    async def _recycle_now(self, entries: list[RemoteEntry]) -> None:
+   571→        """Move the entries into the recycle bin with a sidecar metadata file each."""
+   572→        home = self.ctx.ssh.home if self._connected() else "/"
+   573→        try:
+   574→            await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
+   575→        except TakError as e:
+   576→            self._err(e)
+   577→            return
+   578→        errors, last = 0, None
+   579→        for e in entries:
+   580→            try:
+   581→                entry_name = RB.safe_entry_name(e.path)
+   582→                move_cmd, write_meta_cmd = RB.recycle_command(home, e.path, entry_name)
+   583→                await self.ctx.ssh.run(move_cmd, timeout=120)
+   584→                await self.ctx.ssh.run(write_meta_cmd, timeout=10)
+   585→            except TakError as ex:
+   586→                errors += 1
+   587→                last = ex
+   588→        if errors:
+   589→            self._err(last)
+   590→        else:
+   591→            toast(self.page, f"Moved {len(entries)} item(s) to the Recycle Bin.")
+   592→        await self.load(self.cwd)
+   593→
+   594→    async def _delete_now(self, entries: list[RemoteEntry]) -> None:
+   595→        errors = 0
+   596→        for e in entries:
+   597→            try:
+   598→                await self.ctx.ssh.remove(e.path, recursive=e.is_dir)
+   599→            except TakError as ex:
+   600→                errors += 1
+   601→                last = ex
+   602→        if errors:
+   603→            self._err(last)
+   604→        else:
+   605→            toast(self.page, f"Deleted {len(entries)} item(s).")
+   606→        await self.load(self.cwd)
+   607→
+   608→    # ------------------------------------------------------------ recycle bin
+   609→    async def open_recycle_bin(self) -> None:
+   610→        """Show the recycle bin dialog: list, restore, permanently delete, empty."""
+   611→        if not self._connected():
+   612→            toast(self.page, "Not connected.", error=True)
+   613→            return
+   614→        home = self.ctx.ssh.home if self._connected() else "/"
+   615→        try:
+   616→            await self.ctx.ssh.run(RB.ensure_bin_command(home), timeout=10)
+   617→            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+   618→            entries = RB.parse_list(r.stdout)
+   619→        except TakError as e:
+   620→            self._err(e)
+   621→            return
+   622→        self._render_recycle_bin_dialog(entries)
+   623→
+   624→    def _render_recycle_bin_dialog(self, entries: list[RB.BinEntry]) -> None:
+   625→        home = self.ctx.ssh.home if self._connected() else "/"
+   626→        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+   627→        if not entries:
+   628→            col.controls.append(ft.Text(self._t("The Recycle Bin is empty."), size=13, opacity=0.7))
+   629→        for e in entries:
+   630→            col.controls.append(ft.Row([
+   631→                ft.Icon(ft.Icons.FOLDER if e.is_dir else ft.Icons.INSERT_DRIVE_FILE, size=20),
+   632→                ft.Column([
+   633→                    ft.Text(e.name, no_wrap=True, weight=ft.FontWeight.W_500),
+   634→                    ft.Text(f"{self._t('Was')}: {e.orig_path}", size=11, opacity=0.7, no_wrap=True),
+   635→                    ft.Text(f"{human_size(e.size)} · {self._t('recycled')} {fmt_mtime(e.mtime)}",
+   636→                            size=11, opacity=0.6, no_wrap=True),
+   637→                ], spacing=2, expand=True),
+   638→                ft.IconButton(ft.Icons.RESTORE, tooltip=self._t("Restore to original path"), width=44, height=44,
+   639→                              on_click=lambda _, en=e: self.page.run_task(self._restore_entry, en)),
+   640→                ft.IconButton(ft.Icons.DELETE_FOREVER, tooltip=self._t("Delete forever"), width=44, height=44,
+   641→                              on_click=lambda _, en=e: self.page.run_task(self._delete_bin_entry, en)),
+   642→            ], spacing=4))
+   643→        actions = [ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]
+   644→        if entries:
+   645→            actions.insert(0, ft.TextButton(self._t("Empty bin"), on_click=lambda _: self.page.run_task(self._empty_bin)))
+   646→        dlg = ft.AlertDialog(
+   647→            scrollable=True,
+   648→            title=ft.Text(self._t("Recycle Bin")), modal=True,
+   649→            content=ft.Container(width=460, height=min(420, (page.height or 600) - 200), content=col),
+   650→            actions=actions)
+   651→        self.page.show_dialog(dlg)
+   652→
+   653→    async def _restore_entry(self, e: RB.BinEntry) -> None:
+   654→        home = self.ctx.ssh.home if self._connected() else "/"
+   655→        # Make sure the original parent dir exists (the user might have deleted
+   656→        # the folder it lived in too).
+   657→        try:
+   658→            await self.ctx.ssh.run(RB.ensure_parent_command(e.orig_path), timeout=10)
+   659→            move_cmd, del_meta = RB.restore_command(home, e.name, e.orig_path, overwrite=False)
+   660→            # If the destination already exists, refuse — the user has to delete first.
+   661→            if await self.ctx.ssh.exists(e.orig_path):
+   662→                toast(self.page, f"Refusing to restore: '{e.orig_path}' already exists.", error=True)
+   663→                return
+   664→            await self.ctx.ssh.run(move_cmd, timeout=60)
+   665→            await self.ctx.ssh.run(del_meta, timeout=5)
+   666→        except TakError as ex:
+   667→            self._err(ex)
+   668→            return
+   669→        toast(self.page, f"Restored to {e.orig_path}")
+   670→        # Refresh the dialog with the remaining entries.
+   671→        try:
+   672→            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+   673→            entries = RB.parse_list(r.stdout)
+   674→        except TakError:
+   675→            entries = []
+   676→        self.page.pop_dialog()
+   677→        self._render_recycle_bin_dialog(entries)
+   678→
+   679→    async def _delete_bin_entry(self, e: RB.BinEntry) -> None:
+   680→        home = self.ctx.ssh.home if self._connected() else "/"
+   681→        try:
+   682→            await self.ctx.ssh.run(RB.delete_entry_command(home, e.name, e.is_dir), timeout=30)
+   683→        except TakError as ex:
+   684→            self._err(ex)
+   685→            return
+   686→        toast(self.page, "Deleted forever.")
+   687→        try:
+   688→            r = await self.ctx.ssh.run(RB.list_command(home), timeout=15)
+   689→            entries = RB.parse_list(r.stdout)
+   690→        except TakError:
+   691→            entries = []
+   692→        self.page.pop_dialog()
+   693→        self._render_recycle_bin_dialog(entries)
+   694→
+   695→    async def _empty_bin(self) -> None:
+   696→        home = self.ctx.ssh.home if self._connected() else "/"
+   697→        if not await self.ctx.safe_confirm("Empty Recycle Bin",
+   698→                                          "Permanently delete everything in the bin? This cannot be undone."):
+   699→            return
+   700→        try:
+   701→            await self.ctx.ssh.run(RB.empty_bin_command(home), timeout=30)
+   702→        except TakError as ex:
+   703→            self._err(ex)
+   704→            return
+   705→        toast(self.page, "Recycle Bin emptied.")
+   706→        self.page.pop_dialog()
+   707→        self._render_recycle_bin_dialog([])
+   708→
+   709→    # ------------------------------------------------------------ paste
+   710→    async def paste(self) -> None:
+   711→        clip, mode, ok, skipped = list(self.st.clip), self.st.clip_mode, 0, []
+   712→        if not await self.ctx.safe_confirm("Paste", f"{len(clip)} item(s) ({mode}) into {self.cwd}"):
+   713→            return
+   714→        for src in clip:
+   715→            name = F.basename(src)
+   716→            dst = F.join(self.cwd, name)
+   717→            if F.is_subpath(dst, src) or (mode == "move" and F.parent(src) == self.cwd):
+   718→                skipped.append(f"{name} (same location)")
+   719→                continue
+   720→            try:
+   721→                if await self.ctx.ssh.exists(dst):
+   722→                    skipped.append(f"{name} (already exists)")
+   723→                    continue
+   724→                await (self.ctx.ssh.move if mode == "move" else self.ctx.ssh.copy)(src, dst)
+   725→                ok += 1
+   726→            except TakError as ex:
+   727→                skipped.append(f"{name} ({ex.message})")
+   728→        self.st.clip = []
+   729→        msg = f"{'Moved' if mode == 'move' else 'Copied'} {ok} item(s)."
+   730→        if skipped:
+   731→            msg += " Skipped: " + "; ".join(skipped[:3]) + ("…" if len(skipped) > 3 else "")
+   732→        toast(self.page, msg, error=bool(skipped and not ok))
+   733→        await self.load(self.cwd)
+   734→
+   735→    # ------------------------------------------------------------ transfers
+   736→    def download(self, entries: list[RemoteEntry]) -> None:
+   737→        """now supports folders. Folder downloads walk the remote tree
+   738→        over SFTP, queue a directory-mkdir step, then enqueue one file transfer per file
+   739→        so the existing transfer queue / progress / cancel machinery handles it."""
+   740→        if not entries:
+   741→            return
+   742→        files = [e for e in entries if not e.is_dir]
+   743→        folders = [e for e in entries if e.is_dir]
+   744→        try:
+   745→            dest = resolve_download_dir(self.s)
+   746→        except Exception as e:  # noqa: BLE001
+   747→            toast(self.page, f"Can't access download folder: {e}", error=True)
+   748→            return
+   749→        # Single-file fast path: keep the existing simple queue path.
+   750→        if not folders:
+   751→            for e in files:
+   752→                self.ctx.transfers.add_download(e.path, str(unique_local_path(dest, e.name)), e.name, e.size)
+   753→            self._clear_selection()
+   754→            toast(self.page, f"Queued {len(files)} download(s) → {dest}")
+   755→            return
+   756→        # Anything with a folder goes through the folder-transfer flow.
+   757→        self.page.run_task(self._download_with_folders, entries, dest)
+   758→
+   759→    async def _download_with_folders(self, entries: list[RemoteEntry], dest_dir) -> None:
+   760→        """Walk each folder remotely via SFTP, build a plan, mkdir the local tree,
+   761→        then enqueue one file transfer per file."""
+   762→        import asyncio
+   763→        from pathlib import Path
+   764→        ssh = self.ctx.ssh
+   765→        # Walk the remote tree under each entry.
+   766→        all_files: list[tuple[str, str, int]] = []   # (remote_abs, local_abs, size)
+   767→        total_files, total_bytes = 0, 0
+   768→        per_folder_dirs: list[list[str]] = []         # relative posix dirs to mkdir on the local side
+   769→        try:
+   770→            for entry in entries:
+   771→                if not entry.is_dir:
+   772→                    # Single file: just queue it (mirroring the simple path).
+   773→                    local_name = entry.name
+   774→                    local_path = str(unique_local_path(dest_dir, local_name))
+   775→                    all_files.append((entry.path, local_path, entry.size))
+   776→                    total_files += 1
+   777→                    total_bytes += entry.size
+   778→                    continue
+   779→                # Folder: walk recursively via SFTP readdir.
+   780→                tree = await self._walk_remote(entry.path)
+   781→                plan = FT.build_plan_down(tree, entry.path, str(dest_dir / entry.name), entry.name)
+   782→                per_folder_dirs.append([str(Path(dest_dir / entry.name) / d) for d in plan.dirs])
+   783→                for src, dst, sz in FT.plan_entries(plan):
+   784→                    all_files.append((src, dst, sz))
+   785→                total_files += plan.file_count
+   786→                total_bytes += plan.total_bytes
+   787→        except TakError as e:
+   788→            self._err(e)
+   789→            return
+   790→        if not all_files:
+   791→            toast(self.page, "Nothing to download (the folder is empty).")
+   792→            return
+   793→        # Confirm with a size summary so 5 GB doesn't surprise anyone on mobile data.
+   794→        summary = FT.truncate_for_display(
+   795→            FT.FolderTransferPlan("down", "summary", "", "", [], [
+   796→                FT.TreeNode(rel=f"f{i}", is_dir=False, size=sz) for i, (_, _, sz) in enumerate(all_files)
+   797→            ], total_bytes))
+   798→        if not await self.ctx.safe_confirm("Download",
+   799→                                          f"{total_files} item(s) · {summary}\n→ {dest_dir}"):
+   800→            return
+   801→        # Create the local dirs first (mkdir is cheap; doing it up-front avoids races
+   802→        # with the sequential transfer queue).
+   803→        try:
+   804→            for dirs in per_folder_dirs:
+   805→                FT.make_local_dirs(str(dest_dir), [])
+   806→                for d in dirs:
+   807→                    Path(d).mkdir(parents=True, exist_ok=True)
+   808→            # Local single-file destinations also need their parent.
+   809→            for _, local_path, _ in all_files:
+   810→                Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+   811→        except OSError as e:
+   812→            toast(self.page, f"Couldn't create local folders: {e}", error=True)
+   813→            return
+   814→        # Enqueue each file.
+   815→        for remote, local, size in all_files:
+   816→            name = posixpath.basename(remote)
+   817→            self.ctx.transfers.add_download(remote, local, name, size)
+   818→        self._clear_selection()
+   819→        toast(self.page, f"Queued {total_files} download(s) → {dest_dir}")
+   820→
+   821→    async def _walk_remote(self, root: str) -> list[FT.TreeNode]:
+   822→        """Recursive readdir. Returns a flat list of TreeNode (relative posix paths,
+   823→        is_dir, size). Avoids shell `find` so this works even when the shell is busy."""
+   824→        out: list[FT.TreeNode] = []
+   825→        # Iterative DFS so deep trees don't blow the recursion limit.
+   826→        stack: list[tuple[str, str]] = [(root, "")]
+   827→        while stack:
+   828→            abs_path, rel = stack.pop()
+   829→            try:
+   830→                entries = await self.ctx.ssh.listdir(abs_path)
+   831→            except TakError:
+   832→                continue
+   833→            for e in entries:
+   834→                child_rel = (rel + "/" + e.name).strip("/") if rel else e.name
+   835→                if e.is_dir and not e.is_link:
+   836→                    out.append(FT.TreeNode(rel=child_rel, is_dir=True))
+   837→                    stack.append((e.path, child_rel))
+   838→                else:
+   839→                    out.append(FT.TreeNode(rel=child_rel, is_dir=False, size=e.size))
+   840→        return out
+   841→
+   842→    async def upload(self) -> None:
+   843→        if not self._connected():
+   844→            toast(self.page, "Not connected.", error=True)
+   845→            return
+   846→        try:
+   847→            if self._picker is None:
+   848→                self._picker = ft.FilePicker()
+   849→                self.page.services.append(self._picker)
+   850→                self.page.update()
+   851→            files = await self._picker.pick_files(allow_multiple=True, dialog_title="Upload to server")
+   852→        except Exception:  # noqa: BLE001
+   853→            toast(self.page, "Couldn't open the file picker on this platform.", error=True)
+   854→            return
+   855→        if not files:
+   856→            return
+   857→        items = [(f.name, f.path) for f in files if f.path]
+   858→        if not items:
+   859→            toast(self.page, "The picker didn't provide file paths on this platform.", error=True)
+   860→            return
+   861→        if not await self.ctx.safe_confirm("Upload", f"{len(items)} file(s) to {self.cwd}"):
+   862→            return
+   863→        existing = {e.name for e in self.entries}
+   864→        conflicts = [n for n, _ in items if n in existing]
+   865→        dest_dir = self.cwd
+   866→
+   867→        def queue() -> None:
+   868→            for name, path in items:
+   869→                try:
+   870→                    size = os.path.getsize(path)
+   871→                except OSError:
+   872→                    size = 0
+   873→                self.ctx.transfers.add_upload(path, F.join(dest_dir, name), name, size)
+   874→            toast(self.page, f"Queued {len(items)} upload(s).")
+   875→
+   876→        if conflicts:
+   877→            confirm(self.page, "Overwrite existing files?",
+   878→                    f"{len(conflicts)} file(s) already exist here and will be replaced "
+   879→                    f"(e.g. “{conflicts[0]}”).", queue, yes_label="Overwrite")
+   880→        else:
+   881→            queue()
+   882→
+   883→    # ------------------------------------------------------------ drag-and-drop
+   884→    def attach_drop_zone(self) -> None:
+   885→        """Hook the page-level drop event (desktop only) so dragging files from the
+   886→        OS file manager onto the file list uploads them. Mobile platforms don't fire
+   887→        `page.on_drop`, so this is a no-op there; the Upload button still works."""
+   888→        if not self._connected():
+   889→            return
+   890→        # Don't double-register: the FileBrowser may be rebuilt on every page switch.
+   891→        if getattr(self.page, "_takvps_drop_attached", False):
+   892→            return
+   893→        self.page._takvps_drop_attached = True
+   894→
+   895→        def _on_drop(e) -> None:
+   896→            # Only handle drops when the Files page (or its side panel) is the active view.
+   897→            files = getattr(e, "files", None) or []
+   898→            paths = []
+   899→            for f in files:
+   900→                p = getattr(f, "path", None) or getattr(f, "name", None)
+   901→                if p:
+   902→                    paths.append(p)
+   903→            if not paths:
+   904→                return
+   905→            self.page.run_task(self._upload_dropped, paths)
+   906→
+   907→        try:
+   908→            self.page.on_drop = _on_drop
+   909→        except (AttributeError, TypeError):
+   910→            # Older Flet or unsupported platform — silently skip; the Upload button still works.
+   911→            pass
+   912→
+   913→    async def _upload_dropped(self, paths: list[str]) -> None:
+   914→        """handle files AND folders dropped from the OS.
+   915→        Folders are walked locally and uploaded as a recursive tree."""
+   916→        if not self._connected():
+   917→            return
+   918→        # Separate files from folders
+   919→        files, folders = [], []
+   920→        for path in paths:
+   921→            try:
+   922→                if os.path.isdir(path):
+   923→                    folders.append(path)
+   924→                else:
+   925→                    files.append(path)
+   926→            except OSError:
+   927→                files.append(path)     # treat as file if we can't stat
+   928→        total = len(files) + len(folders)
+   929→        if not await self.ctx.safe_confirm("Upload dropped items",
+   930→                                          f"{total} item(s) dropped onto {self.cwd}"
+   931→                                          + (f" ({len(folders)} folder{'s' if len(folders) != 1 else ''})" if folders else "")):
+   932→            return
+   933→        # Upload single files via the transfer queue (fast path).
+   934→        for path in files:
+   935→            name = os.path.basename(path)
+   936→            try:
+   937→                size = os.path.getsize(path)
+   938→            except OSError:
+   939→                size = 0
+   940→            self.ctx.transfers.add_upload(path, F.join(self.cwd, name), name, size)
+   941→        # Upload folders via the folder-transfer plan (recursive).
+   942→        for folder_path in folders:
+   943→            await self._upload_folder_dropped(folder_path)
+   944→        if files:
+   945→            toast(self.page, f"Queued {len(files)} file(s) for upload.")
+   946→        if folders:
+   947→            toast(self.page, f"Uploading {len(folders)} folder(s)…")
+   948→
+   949→    async def _upload_folder_dropped(self, local_path: str) -> None:
+   950→        """walk a local folder and upload it recursively."""
+   951→        folder_name = os.path.basename(local_path.rstrip("/\\"))
+   952→        remote_root = F.join(self.cwd, folder_name)
+   953→        try:
+   954→            plan = FT.build_plan_up(local_path, remote_root, folder_name)
+   955→        except Exception as e:  # noqa: BLE001
+   956→            toast(self.page, f"Couldn't walk '{folder_name}': {e}", error=True)
+   957→            return
+   958→        if not plan.files:
+   959→            toast(self.page, f"'{folder_name}' is empty.")
+   960→            return
+   961→        # Create remote dirs first.
+   962→        if plan.dirs:
+   963→            try:
+   964→                cmd = FT.make_dirs_command([F.join(remote_root, d) for d in plan.dirs])
+   965→                await self.ctx.ssh.run(cmd, timeout=30)
+   966→            except TakError as e:
+   967→                toast(self.page, f"Couldn't create remote dirs: {e.message}", error=True)
+   968→                return
+   969→        # Queue each file for upload.
+   970→        for src, dst, size in FT.plan_entries(plan):
+   971→            name = posixpath.basename(dst)
+   972→            self.ctx.transfers.add_upload(src, dst, name, size)
+   973→
+   974→
+   975→    # ------------------------------------------------------------ dialogs
+   976→    def properties(self, e: RemoteEntry) -> None:
+   977→        kind = "Symlink" if e.is_link else "Folder" if e.is_dir else "File"
+   978→        size_txt = ft.Text("—" if e.is_dir else f"{human_size(e.size)} ({e.size:,} bytes)")
+   979→        rows: list[ft.Control] = [
+   980→            _kv("Name", e.name), _kv("Path", e.path), _kv("Type", kind), _kv("Size", size_txt),
+   981→            _kv("Owner", f"{e.owner or '?'}:{e.group or '?'}"),
+   982→            _kv("Permissions", f"{F.perms_string(e.perms, e.is_dir, e.is_link)}  ({F.perms_octal(e.perms)})"),
+   983→            _kv("Modified", fmt_mtime(e.mtime))]
+   984→
+   985→        async def calc(_) -> None:
+   986→            size_txt.value = "Calculating…"
+   987→            self.page.update()
+   988→            try:
+   989→                n = F.parse_du_kb(await self.ctx.ssh.folder_size(e.path))
+   990→            except TakError as ex:
+   991→                size_txt.value = ex.message
+   992→            else:
+   993→                size_txt.value = f"{human_size(n)} (approx.)" if n is not None else "Unavailable"
+   994→            self.page.update()
+   995→
+   996→        if e.is_dir:
+   997→            rows.append(ft.TextButton("Calculate folder size", icon=ft.Icons.CALCULATE, on_click=calc))
+   998→        self.page.show_dialog(ft.AlertDialog(
+   999→                        title=ft.Text("Properties"), scrollable=True,
+  1000→            content=ft.Container(width=340, content=ft.Column(rows, tight=True, spacing=theme.SPACE)),
+  1001→            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]))
+  1002→
+  1003→    def chmod_dialog(self, e: RemoteEntry) -> None:
+  1004→        mode = e.perms
+  1005→        boxes: dict[tuple[int, int], ft.Checkbox] = {}
+  1006→        octal = ft.TextField(label="Octal", value=f"{mode & 0o777:03o}", width=100,
+  1007→                             keyboard_type=ft.KeyboardType.NUMBER, max_length=3)
+  1008→        warn = ft.Text("", size=12, color=ft.Colors.ERROR)
+  1009→
+  1010→        def bit(r: int, c: int) -> int:
+  1011→            return 1 << (8 - (r * 3 + c))
+  1012→
+  1013→        def set_warn(v: int) -> None:
+  1014→            warn.value = "Anyone on the server will be able to modify this." if v & 0o002 else ""
+  1015→
+  1016→        def from_boxes(_) -> None:
+  1017→            v = sum(bit(r, c) for (r, c), cb in boxes.items() if cb.value)
+  1018→            octal.value = f"{v:03o}"
+  1019→            set_warn(v)
+  1020→            self.page.update()
+  1021→
+  1022→        def from_octal(_) -> None:
+  1023→            t = octal.value or ""
+  1024→            if len(t) == 3 and all(ch in "01234567" for ch in t):
+  1025→                v = int(t, 8)
+  1026→                for (r, c), cb in boxes.items():
+  1027→                    cb.value = bool(v & bit(r, c))
+  1028→                set_warn(v)
+  1029→                self.page.update()
+  1030→
+  1031→        octal.on_change = from_octal
+  1032→        grid: list[ft.Control] = [ft.Row([ft.Container(width=70)] + [
+  1033→            ft.Text(h, size=12, width=64) for h in ("Read", "Write", "Exec")])]
+  1034→        for r, who in enumerate(("Owner", "Group", "Others")):
+  1035→            cells: list[ft.Control] = [ft.Text(who, width=70)]
+  1036→            for c in range(3):
+  1037→                cb = ft.Checkbox(value=bool(mode & bit(r, c)), on_change=from_boxes)
+  1038→                boxes[(r, c)] = cb
+  1039→                cells.append(ft.Container(cb, width=64))
+  1040→            grid.append(ft.Row(cells))
+  1041→        set_warn(mode)
+  1042→
+  1043→        async def apply(_) -> None:
+  1044→            t = octal.value or ""
+  1045→            if len(t) != 3 or any(ch not in "01234567" for ch in t):
+  1046→                toast(self.page, "Enter 3 octal digits, e.g. 644.", error=True)
+  1047→                return
+  1048→            if not await self.ctx.safe_confirm("Change permissions", f"{e.name} → {t}"):
+  1049→                return
+  1050→            try:
+  1051→                await self.ctx.ssh.chmod(e.path, (mode & 0o7000) | int(t, 8))
+  1052→            except TakError as ex:
+  1053→                self._err(ex)
+  1054→                return
+  1055→            self.page.pop_dialog()
+  1056→            await self.load(self.cwd)
+  1057→
+  1058→        self.page.show_dialog(ft.AlertDialog(
+  1059→                        title=ft.Text(f"Permissions · {e.name}"), scrollable=True,
+  1060→            content=ft.Container(width=340, content=ft.Column(grid + [octal, warn], tight=True)),
+  1061→            actions=[ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
+  1062→                     ft.FilledButton("Apply", on_click=apply)]))
+  1063→
+  1064→
+  1065→def files_page(ctx: AppContext) -> ft.Control:
+  1066→    return FileBrowser(ctx).control
+  1067→

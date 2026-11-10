@@ -1,0 +1,947 @@
+     1→"""AI chat panel: controller (streaming, approval modes, command execution) + view + profile manager."""
+     2→from __future__ import annotations
+     3→
+     4→import asyncio
+     5→from dataclasses import replace
+     6→from typing import Callable, Optional
+     7→from urllib.parse import urlparse
+     8→
+     9→import flet as ft
+    10→
+    11→from core.errors import TakError
+    12→from services.ai import client
+    13→from services.ai.chat import (MODES, ContextOptions, Msg, build_context, build_system, estimate_tokens,
+    14→                              first_command, is_local_url, split_blocks, to_api_messages)
+    15→from services.ai.providers import DEFAULT_URLS, KINDS, ProviderError
+    16→from services.ai.tools import (ToolCall, extract_command, supports_tools, tool_result_message,
+    17→                               validate_command_safety)
+    18→from services.i18n import translate
+    19→from services.redact import redact
+    20→from services.risk import classify
+    21→from storage.ai_profiles import AIProfile
+    22→from storage.chats import export_text
+    23→from storage.vault import VaultError
+    24→from .. import theme
+    25→from ..components.common import confirm, toast
+    26→from ..context import AppContext
+    27→
+    28→RISK_COLORS = {"safe": ft.Colors.GREEN, "writes": ft.Colors.AMBER_700, "destructive": ft.Colors.ORANGE_800,
+    29→               "dangerous": ft.Colors.RED}
+    30→QUICK = [("Explain this output", "Explain this terminal output in plain language."),
+    31→         ("Why did this fail?", "Why did this fail? Give the most likely cause and how to confirm it."),
+    32→         ("Fix this error", "Suggest a fix for this error."),
+    33→         ("Summarize this log", "Summarize this log: key events, errors and anything unusual."),
+    34→         ("What does this command do?", None)]
+    35→
+    36→
+    37→# ====================================================================== controller
+    38→class ChatController:
+    39→    def __init__(self, ctx: AppContext) -> None:
+    40→        self.ctx, self.page, self.s = ctx, ctx.page, ctx.store.data
+    41→        self.msgs: list[Msg] = []
+    42→        self.mode = self.s.ai_default_mode
+    43→        self.conn_id: Optional[str] = None
+    44→        self.view: Optional["ChatView"] = None
+    45→        self.task: Optional[asyncio.Task] = None
+    46→        self.running = False
+    47→        self.pending_prefill: Optional[str] = None
+    48→        # tool results waiting to be sent in the next request.
+    49→        # Each entry is a provider-shaped dict ready for the API call.
+    50→        self._tool_result_msgs: list[dict] = []
+    51→
+    52→    # ---- state ----
+    53→    def ensure_loaded(self) -> None:
+    54→        key = self.ctx.active.id if self.ctx.active else "none"
+    55→        if key != self.conn_id:
+    56→            self.conn_id = key
+    57→            self.msgs, mode = self.ctx.chats.load(key)
+    58→            self.mode = mode if mode in MODES else self.s.ai_default_mode
+    59→
+    60→    def persist(self) -> None:
+    61→        if self.conn_id:
+    62→            self.ctx.chats.save(self.conn_id, self.msgs, self.mode)
+    63→
+    64→    def profile(self) -> Optional[AIProfile]:
+    65→        p = self.ctx.ai_profiles.get(self.s.ai_active_profile)
+    66→        if p is None:
+    67→            lst = self.ctx.ai_profiles.list()
+    68→            p = lst[0] if lst else None
+    69→        # if "prefer local" is on, and the active profile isn't
+    70→        # local, try to find a local profile on the same network.
+    71→        if p and getattr(self.s, "ai_prefer_local", False):
+    72→            from services.ai_routing import is_local_profile, pick_best_profile
+    73→            if not is_local_profile(p):
+    74→                lst = self.ctx.ai_profiles.list()
+    75→                best = pick_best_profile(lst, prefer_local=True)
+    76→                if best and is_local_profile(best):
+    77→                    p = best
+    78→        return p
+    79→
+    80→    def build_view(self, compact: bool = False, on_close: Optional[Callable[[], None]] = None) -> ft.Control:
+    81→        self.ensure_loaded()
+    82→        self.view = ChatView(self, compact, on_close)
+    83→        return self.view.control
+    84→
+    85→    def prefill(self, text: str) -> None:
+    86→        if self.view:
+    87→            self.view.set_input(text)
+    88→        else:
+    89→            self.pending_prefill = text
+    90→
+    91→    # ---- context ----
+    92→    def options(self) -> ContextOptions:
+    93→        c = self.s.ai_context
+    94→        return ContextOptions(os=c.get("os", True), shell=c.get("shell", True), cwd=c.get("cwd", True),
+    95→                              pkg=c.get("pkg", True), term_lines=int(c.get("term", 0)),
+    96→                              services=c.get("services", False))
+    97→
+    98→    async def context_text(self) -> str:
+    99→        opts, info = self.options(), self.ctx.sysinfo
+   100→        facts = {"cwd": self.ctx.files_state.path}
+   101→        if info:
+   102→            facts.update(distro=info.distro, kernel=info.kernel, arch=info.arch, pkg=info.package_manager,
+   103→                         sudo={"root": "root", "passwordless": "passwordless sudo", "password": "sudo needs a password",
+   104→                               "none": "no sudo"}[info.sudo])
+   105→        services = None
+   106→        if opts.services and self.ctx.ssh.status.value == "connected":
+   107→            try:
+   108→                r = await self.ctx.ssh.run("systemctl list-units --type=service --state=running --no-legend "
+   109→                                           "--plain 2>/dev/null | awk '{print $1}' | head -n 40", timeout=10)
+   110→                services = [x.strip().removesuffix(".service") for x in r.stdout.splitlines() if x.strip()]
+   111→            except TakError:
+   112→                pass
+   113→        tail = self.ctx.terminal.tail(opts.term_lines) if opts.term_lines and self.ctx.terminal else ""
+   114→        return build_context(opts, facts, tail, services)
+   115→
+   116→    def _server_note(self) -> str:
+   117→        """per-server custom instructions from the active
+   118→        connection profile. Empty when no server is connected or the user
+   119→        hasn't written a note for this server."""
+   120→        a = self.ctx.active
+   121→        return getattr(a, "ai_context", "") if a else ""
+   122→
+   123→    async def preview(self) -> tuple[str, int]:
+   124→        """What would be sent (redacted) and how many secrets were masked."""
+   125→        ctxt, n1 = redact(await self.context_text())
+   126→        system = build_system(self.mode, ctxt, self._server_note())
+   127→        api = to_api_messages(self.msgs, lambda t: t)
+   128→        total = n1
+   129→        shown = []
+   130→        for m in api[-6:]:
+   131→            clean, n = redact(m["content"])
+   132→            total += n
+   133→            shown.append(f"[{m['role']}]\n{clean}")
+   134→        return f"[system]\n{system}\n\n" + "\n\n".join(shown), total
+   135→
+   136→    # ---- conversation ----
+   137→    async def send(self, text: str) -> None:
+   138→        text = text.strip()
+   139→        if not text or self.running:
+   140→            return
+   141→        self.ensure_loaded()
+   142→        self._add(Msg("user", text))
+   143→        self.running = True
+   144→        if self.view:
+   145→            self.view.set_running(True)
+   146→        self.task = asyncio.ensure_future(self._converse())
+   147→
+   148→    def stop(self) -> None:
+   149→        if self.task and not self.task.done():
+   150→            self.task.cancel()
+   151→
+   152→    def _add(self, m: Msg) -> None:
+   153→        self.msgs.append(m)
+   154→        self.persist()
+   155→        if self.view:
+   156→            self.view.add(m)
+   157→
+   158→    async def _converse(self) -> None:
+   159→        steps = 0
+   160→        try:
+   161→            while True:
+   162→                # prefer native tool-calling when enabled and supported;
+   163→                # otherwise fall back to the structured (bash-block) path.
+   164→                use_tools = self.s.ai_native_tools and self._provider_supports_tools()
+   165→                if use_tools:
+   166→                    reply, calls = await self._reply_with_tools()
+   167→                else:
+   168→                    reply, calls = await self._reply(), []
+   169→                if reply is None:
+   170→                    break
+   171→                if self.mode == "suggest":
+   172→                    break
+   173→                # Native tool-calling path: if the model emitted tool calls, run them.
+   174→                if calls:
+   175→                    # the assistant message `m` already has the
+   176→                    # tool_calls attached (from _reply_with_tools). We'll update
+   177→                    # each entry with its result after running, so the UI's
+   178→                    # "Show raw tool calls" toggle can display the full request→result.
+   179→                    assistant_msg = self.msgs[-1] if self.msgs and self.msgs[-1].tool_calls else None
+   180→                    for idx, call in enumerate(calls):
+   181→                        steps += 1
+   182→                        if steps > self.s.ai_step_limit:
+   183→                            self._note(f"Stopped: reached the {self.s.ai_step_limit}-step limit.")
+   184→                            break
+   185→                        ok, msg = validate_command_safety(call.args.get("command", ""))
+   186→                        if not ok:
+   187→                            self._add(Msg("result", msg, cmd="(invalid tool call)", exit=-1, ai=True))
+   188→                            if assistant_msg and idx < len(assistant_msg.tool_calls):
+   189→                                assistant_msg.tool_calls[idx]["result_text"] = msg
+   190→                                assistant_msg.tool_calls[idx]["result_exit"] = -1
+   191→                            continue
+   192→                        cmd, sudo = extract_command(call)
+   193→                        if not cmd:
+   194→                            continue
+   195→                        self._note(f"Step {steps}/{self.s.ai_step_limit}: {(cmd.splitlines()[0][:80] if cmd.splitlines() else cmd[:80])}")
+   196→                        if not await self.gate(cmd, auto_safe=self.mode == "agent"):
+   197→                            declined = "The user declined to run this command."
+   198→                            self._add(Msg("result", declined, cmd=cmd, exit=None, ai=True))
+   199→                            if assistant_msg and idx < len(assistant_msg.tool_calls):
+   200→                                assistant_msg.tool_calls[idx]["result_text"] = declined
+   201→                                assistant_msg.tool_calls[idx]["result_exit"] = None
+   202→                            break
+   203→                        result = await self.execute(cmd, ai=True)
+   204→                        self._add(result)
+   205→                        # attach the result to the tool_call entry
+   206→                        # so the UI can show the full request→result cycle.
+   207→                        if assistant_msg and idx < len(assistant_msg.tool_calls):
+   208→                            assistant_msg.tool_calls[idx]["result_text"] = result.text
+   209→                            assistant_msg.tool_calls[idx]["result_exit"] = result.exit
+   210→                        if self.view:
+   211→                            self.view.refresh_msg(assistant_msg)
+   212→                        # Feed the tool result back into the message stream so the
+   213→                        # model can continue the conversation.
+   214→                        tool_msg = tool_result_message(self.profile().kind, call,
+   215→                                                       result.text, result.exit or 0)
+   216→                        # Stash it as a synthetic assistant message; the next _reply
+   217→                        # will pick it up via to_api_messages.
+   218→                        self._tool_result_msgs.append(tool_msg)
+   219→                    continue     # loop back for the model's next reply
+   220→                # Structured fallback: look for a bash block in the text.
+   221→                cmd = first_command(reply)
+   222→                if not cmd:
+   223→                    break
+   224→                steps += 1
+   225→                if steps > self.s.ai_step_limit:
+   226→                    self._note(f"Stopped: reached the {self.s.ai_step_limit}-step limit.")
+   227→                    break
+   228→                self._note(f"Step {steps}/{self.s.ai_step_limit}: {(cmd.splitlines()[0][:80] if cmd.splitlines() else cmd[:80])}")
+   229→                if not await self.gate(cmd, auto_safe=self.mode == "agent"):
+   230→                    self._add(Msg("result", "The user declined to run this command.", cmd=cmd, exit=None, ai=True))
+   231→                    break
+   232→                self._add(await self.execute(cmd, ai=True))
+   233→        except asyncio.CancelledError:
+   234→            self._note("Stopped.")
+   235→        finally:
+   236→            self.running = False
+   237→            self.persist()
+   238→            if self.view:
+   239→                self.view.set_running(False)
+   240→
+   241→    def _provider_supports_tools(self) -> bool:
+   242→        """True if the active profile's provider kind supports native tool-calling."""
+   243→        p = self.profile()
+   244→        if p is None:
+   245→            return False
+   246→        # The profile's `kind` lives on the config returned by ai_profiles.config().
+   247→        # We avoid the network round-trip (and the vault unlock) by reading the
+   248→        # stored kind directly off the profile.
+   249→        kind = getattr(p, "kind", "") or ""
+   250→        return supports_tools(kind)
+   251→
+   252→    def _note(self, text: str) -> None:
+   253→        if self.view:
+   254→            self.view.note(text)
+   255→
+   256→    async def _reply(self) -> Optional[str]:
+   257→        p = self.profile()
+   258→        if p is None:
+   259→            toast(self.page, "Set up an AI profile first.", error=True)
+   260→            open_profiles(self.ctx)
+   261→            return None
+   262→        try:
+   263→            if p.api_key_enc and not await self.ctx.ensure_unlocked():
+   264→                return None
+   265→            cfg = self.ctx.ai_profiles.config(p, self.ctx.vault)
+   266→        except VaultError as e:
+   267→            toast(self.page, str(e), error=True)
+   268→            return None
+   269→        ctxt, _ = redact(await self.context_text())
+   270→        system = build_system(self.mode, ctxt, self._server_note())
+   271→        api = to_api_messages(self.msgs, lambda t: redact(t)[0])
+   272→        if not api:
+   273→            return None
+   274→        m = Msg("assistant", "", ai=True)
+   275→        self.msgs.append(m)
+   276→        if self.view:
+   277→            self.view.add(m)
+   278→        try:
+   279→            async for delta in client.stream_chat(cfg, api, system):
+   280→                m.text += delta
+   281→                if self.view:
+   282→                    self.view.stream(m)
+   283→        except ProviderError as e:
+   284→            if m.text:
+   285→                m.text += f"\n\n⚠ {e.message}"
+   286→                if self.view:
+   287→                    self.view.refresh_msg(m)
+   288→            else:
+   289→                self.msgs.remove(m)
+   290→                if self.view:
+   291→                    self.view.remove(m)
+   292→            toast(self.page, e.message, error=True)
+   293→            return None
+   294→        except asyncio.CancelledError:
+   295→            m.text += "\n\n_(stopped)_"
+   296→            if self.view:
+   297→                self.view.refresh_msg(m)
+   298→            raise
+   299→        if not m.text.strip():
+   300→            self.msgs.remove(m)
+   301→            if self.view:
+   302→                self.view.remove(m)
+   303→            toast(self.page, "The model returned an empty reply.", error=True)
+   304→            return None
+   305→        if self.view:
+   306→            self.view.refresh_msg(m)
+   307→        self.persist()
+   308→        return m.text
+   309→
+   310→    # ---- native tool-calling reply ----
+   311→    async def _reply_with_tools(self) -> tuple[Optional[str], list[ToolCall]]:
+   312→        """Stream a reply with native tool-calling. Returns (assistant_text, tool_calls).
+   313→
+   314→        On any error, the assistant message is rolled back (matching `_reply`'s behavior)
+   315→        and (None, []) is returned so the conversation loop stops.
+   316→        """
+   317→        p = self.profile()
+   318→        if p is None:
+   319→            toast(self.page, "Set up an AI profile first.", error=True)
+   320→            open_profiles(self.ctx)
+   321→            return None, []
+   322→        try:
+   323→            if p.api_key_enc and not await self.ctx.ensure_unlocked():
+   324→                return None, []
+   325→            cfg = self.ctx.ai_profiles.config(p, self.ctx.vault)
+   326→        except VaultError as e:
+   327→            toast(self.page, str(e), error=True)
+   328→            return None, []
+   329→        ctxt, _ = redact(await self.context_text())
+   330→        system = build_system(self.mode, ctxt, self._server_note())
+   331→        api = to_api_messages(self.msgs, lambda t: redact(t)[0])
+   332→        if not api:
+   333→            return None, []
+   334→        # If we have pending tool results from a previous turn, splice them in
+   335→        # at the end of the message list before sending.
+   336→        if self._tool_result_msgs:
+   337→            api = api + list(self._tool_result_msgs)
+   338→            self._tool_result_msgs = []     # consumed
+   339→        m = Msg("assistant", "", ai=True)
+   340→        self.msgs.append(m)
+   341→        if self.view:
+   342→            self.view.add(m)
+   343→        calls: list[ToolCall] = []
+   344→        try:
+   345→            async for ev in client.stream_chat_with_tools(cfg, api, system, tools_enabled=True):
+   346→                etype = ev.get("type")
+   347→                if etype == "text":
+   348→                    m.text += ev.get("delta", "")
+   349→                    if self.view:
+   350→                        self.view.stream(m)
+   351→                elif etype == "tool_calls":
+   352→                    calls = ev.get("calls", [])
+   353→        except ProviderError as e:
+   354→            if m.text:
+   355→                m.text += f"\n\n⚠ {e.message}"
+   356→                if self.view:
+   357→                    self.view.refresh_msg(m)
+   358→            else:
+   359→                self.msgs.remove(m)
+   360→                if self.view:
+   361→                    self.view.remove(m)
+   362→            toast(self.page, e.message, error=True)
+   363→            return None, []
+   364→        except asyncio.CancelledError:
+   365→            m.text += "\n\n_(stopped)_"
+   366→            if self.view:
+   367→                self.view.refresh_msg(m)
+   368→            raise
+   369→        if not m.text.strip() and not calls:
+   370→            self.msgs.remove(m)
+   371→            if self.view:
+   372→                self.view.remove(m)
+   373→            toast(self.page, "The model returned an empty reply.", error=True)
+   374→            return None, []
+   375→        # store the structured tool calls on the Msg so the
+   376→        # UI's "Show raw tool calls" toggle can render them. We convert the
+   377→        # ToolCall dataclass instances to plain dicts for JSON serialization.
+   378→        if calls:
+   379→            m.tool_calls = [
+   380→                {"id": c.id, "name": c.name, "args": c.args}
+   381→                for c in calls
+   382→            ]
+   383→        if self.view:
+   384→            self.view.refresh_msg(m)
+   385→        self.persist()
+   386→        return m.text, calls
+   387→
+   388→    # ---- commands ----
+   389→    async def gate(self, cmd: str, auto_safe: bool) -> bool:
+   390→        """Approval rules. Dangerous → typed confirmation always. Safe → auto only if allowed."""
+   391→        r = classify(cmd)
+   392→        if r.level == "dangerous":
+   393→            return await self.ctx.ask_typed("Dangerous command", f"{cmd}\n\n⚠ {r.explanation}", "RUN")
+   394→        if auto_safe and not r.needs_approval:
+   395→            return True
+   396→        title = {"safe": "Run this command?", "writes": "This command changes things",
+   397→                 "destructive": "This command deletes or stops things"}[r.level]
+   398→        note = "\n\nIt may print secrets; in agent mode the output is sent to the AI (redacted)." if r.sensitive else ""
+   399→        return await self.ctx.ask_yes_no(title, f"{cmd}\n\n{r.explanation}{note}", "Run")
+   400→
+   401→    async def execute(self, cmd: str, ai: bool) -> Msg:
+   402→        risk = classify(cmd)
+   403→        try:
+   404→            r = await self.ctx.ssh.run(cmd, timeout=60)
+   405→            out = (r.stdout + (("\n" + r.stderr) if r.stderr.strip() else "")).strip()
+   406→            code = r.exit_code
+   407→        except TakError as e:
+   408→            out, code = e.message, -1
+   409→        a = self.ctx.active
+   410→        self.ctx.activity.add(a.id if a else "", a.name if a else "", redact(cmd)[0], code,
+   411→                              "ai" if ai else "user", risk.level)
+   412→        return Msg("result", out or "(no output)", cmd=cmd, exit=code, ai=ai)
+   413→
+   414→    async def run_clicked(self, cmd: str) -> None:
+   415→        if self.ctx.ssh.status.value != "connected":
+   416→            toast(self.page, "Not connected.", error=True)
+   417→            return
+   418→        if await self.gate(cmd, auto_safe=True):
+   419→            self._add(await self.execute(cmd, ai=False))
+   420→
+   421→    async def terminal_clicked(self, cmd: str, close: Optional[Callable[[], None]]) -> None:
+   422→        if self.ctx.ssh.status.value != "connected":
+   423→            toast(self.page, "Not connected.", error=True)
+   424→            return
+   425→        if not await self.gate(cmd, auto_safe=True):
+   426→            return
+   427→        await self.ctx.terminal.ensure_session()
+   428→        if not (self.ctx.terminal.session and self.ctx.terminal.session.alive):
+   429→            toast(self.page, "Couldn't open a terminal session.", error=True)
+   430→            return
+   431→        a = self.ctx.active
+   432→        self.ctx.activity.add(a.id if a else "", a.name if a else "", redact(cmd)[0], None, "user",
+   433→                              classify(cmd).level)
+   434→        self.ctx.terminal.send(cmd.replace("\n", "\r") + "\r")
+   435→        if close:
+   436→            close()
+   437→        self.ctx.navigate("terminal")
+   438→
+   439→    def clear(self) -> None:
+   440→        def do() -> None:
+   441→            self.msgs = []
+   442→            self.ctx.chats.clear(self.conn_id or "none")
+   443→            if self.view:
+   444→                self.view.rebuild()
+   445→        confirm(self.page, "Clear this chat?", "The history for this server will be deleted from this device.",
+   446→                do, yes_label="Clear")
+   447→
+   448→    async def quick(self, prompt: Optional[str]) -> None:
+   449→        if prompt is None:                                         # "What does this command do?"
+   450→            cmd = (self.view.input.value or "").strip() if self.view else ""
+   451→            if not cmd:
+   452→                for m in reversed(self.msgs):
+   453→                    cmd = first_command(m.text) if m.role == "assistant" else ""
+   454→                    if cmd:
+   455→                        break
+   456→            if not cmd:
+   457→                toast(self.page, "Type or paste a command in the box first.")
+   458→                return
+   459→            await self.send("What does this command do? Explain each part and flag any risks:\n\n"
+   460→                            f"```bash\n{cmd}\n```")
+   461→            if self.view:
+   462→                self.view.set_input("")
+   463→            return
+   464→        tail = self.ctx.terminal.tail(60)
+   465→        if not tail.strip():
+   466→            self.prefill(prompt + "\n\n```\n(paste the text here)\n```")
+   467→            toast(self.page, "No terminal output yet — paste the text into the message.")
+   468→            return
+   469→        await self.send(f"{prompt}\n\n```\n{tail}\n```")
+   470→
+   471→
+   472→# ====================================================================== view
+   473→class ChatView:
+   474→    def __init__(self, ctl: ChatController, compact: bool, on_close: Optional[Callable[[], None]]) -> None:
+   475→        self.ctl, self.page, self.compact, self.on_close = ctl, ctl.page, compact, on_close
+   476→        # Persian translation helper.
+   477→        self._lang = ctl.ctx.store.data.language
+   478→        self._t = lambda s: translate(s, self._lang)  # noqa: E731
+   479→        self.widgets: dict[int, ft.Container] = {}
+   480→        self._pending: set[int] = set()
+   481→        self.list = ft.ListView(expand=True, spacing=10, auto_scroll=True, padding=8)
+   482→        self.privacy = ft.Text("", size=11, opacity=0.7)
+   483→        self.usage = ft.Text("", size=11, opacity=0.6)
+   484→        self.input = ft.TextField(hint_text=self._t("Ask about your server…"), multiline=True, min_lines=1, max_lines=4,
+   485→                                  expand=True, border_radius=12)
+   486→        self.send_btn = ft.IconButton(ft.Icons.SEND, on_click=lambda _: self._send(), width=48, height=48)
+   487→        self.profile_dd = ft.Dropdown(expand=True, on_select=self._on_profile, label=self._t("Model profile"))
+   488→        self.mode_dd = ft.Dropdown(expand=True, label=self._t("Mode"), value=ctl.mode, on_select=self._on_mode,
+   489→                                   options=[ft.DropdownOption(key=k, text=v) for k, v in MODES.items()])
+   490→
+   491→        menu = ft.PopupMenuButton(items=[
+   492→            ft.PopupMenuItem(content=ft.Text(self._t("What will be sent?")), icon=ft.Icons.VISIBILITY,
+   493→                             on_click=lambda _: self.page.run_task(self._preview)),
+   494→            ft.PopupMenuItem(content=ft.Text(self._t("Shared context…")), icon=ft.Icons.TUNE,
+   495→                             on_click=lambda _: self._context_dialog()),
+   496→            ft.PopupMenuItem(content=ft.Text(self._t("AI profiles…")), icon=ft.Icons.SMART_TOY,
+   497→                             on_click=lambda _: open_profiles(ctl.ctx, self.refresh_profiles)),
+   498→            ft.PopupMenuItem(content=ft.Text(self._t("Export chat")), icon=ft.Icons.IOS_SHARE,
+   499→                             on_click=lambda _: self._export()),
+   500→            ft.PopupMenuItem(content=ft.Text(self._t("Clear chat")), icon=ft.Icons.DELETE_SWEEP,
+   501→                             on_click=lambda _: ctl.clear())])
+   502→        head = [ft.Text(self._t("AI assistant"), size=16, weight=ft.FontWeight.W_600, expand=True), menu]
+   503→        if compact and on_close:
+   504→            head.append(ft.IconButton(ft.Icons.CLOSE, tooltip=self._t("Close"), width=44, height=44,
+   505→                                      on_click=lambda _: on_close()))
+   506→        chips = ft.Row([ft.TextButton(self._t(label), on_click=lambda _, p=prompt: self.page.run_task(ctl.quick, p))
+   507→                        for label, prompt in QUICK], scroll=ft.ScrollMode.AUTO, spacing=0)
+   508→        self.control = ft.Column([
+   509→            ft.Row(head, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+   510→            ft.Row([self.profile_dd, self.mode_dd], scroll=ft.ScrollMode.AUTO, spacing=8),
+   511→            self.privacy,
+   512→            ft.Container(self.list, expand=True),
+   513→            chips, self.usage,
+   514→            ft.Row([self.input, self.send_btn], scroll=ft.ScrollMode.AUTO,
+   515→                   vertical_alignment=ft.CrossAxisAlignment.END)],
+   516→            expand=True, spacing=6)
+   517→        self.refresh_profiles(update=False)
+   518→        self.rebuild(update=False)
+   519→        if ctl.pending_prefill:
+   520→            self.input.value, ctl.pending_prefill = ctl.pending_prefill, None
+   521→        self.set_running(ctl.running, update=False)
+   522→
+   523→    # ---- header ----
+   524→    def refresh_profiles(self, update: bool = True) -> None:
+   525→        ctl = self.ctl
+   526→        lst = ctl.ctx.ai_profiles.list()
+   527→        self.profile_dd.options = [ft.DropdownOption(key=p.id, text=f"{p.name} · {p.model}") for p in lst]
+   528→        cur = ctl.profile()
+   529→        self.profile_dd.value = cur.id if cur else None
+   530→        if cur is None:
+   531→            self.privacy.value = self._t("No AI profile yet — open the menu → AI profiles… to add one.")
+   532→        elif is_local_url(cur.base_url):
+   533→            self.privacy.value = self._t("Local model: your messages stay on your network.")
+   534→        else:
+   535→            host = urlparse(cur.base_url or DEFAULT_URLS[cur.kind]).netloc
+   536→            self.privacy.value = self._t(
+   537→                "Cloud provider ({host}) receives your messages and any shared context "
+   538→                "such as terminal output. Secrets are redacted first.").format(host=host)
+   539→        if update:
+   540→            self.page.update()
+   541→
+   542→    def _on_profile(self, e) -> None:
+   543→        self.ctl.s.ai_active_profile = e.control.value
+   544→        self.ctl.ctx.store.save()
+   545→        self.refresh_profiles()
+   546→
+   547→    def _on_mode(self, e) -> None:
+   548→        self.ctl.mode = e.control.value
+   549→        self.ctl.persist()
+   550→        if self.ctl.mode != "suggest":
+   551→            toast(self.page, "In this mode the AI can ask to run commands. You approve them as the mode requires; "
+   552→                             "dangerous ones always need typed confirmation.")
+   553→
+   554→    # ---- messages ----
+   555→    def rebuild(self, update: bool = True) -> None:
+   556→        self.widgets.clear()
+   557→        self.list.controls = []
+   558→        if not self.ctl.msgs:
+   559→            self.list.controls.append(ft.Container(padding=20, content=ft.Text(
+   560→                "Ask anything about this server, or use a quick action below. "
+   561→                "Suggested commands show their risk level before you run them.", opacity=0.7)))
+   562→        for m in self.ctl.msgs:
+   563→            self._append(m)
+   564→        self._update_usage()
+   565→        if update:
+   566→            self.page.update()
+   567→
+   568→    def _append(self, m: Msg) -> None:
+   569→        box = ft.Container(content=self._content(m), padding=10, border_radius=theme.RADIUS,
+   570→                           bgcolor=self._bg(m), margin=ft.Margin.only(left=40 if m.role == "user" else 0,
+   571→                                                                      right=0 if m.role == "user" else 16))
+   572→        self.widgets[id(m)] = box
+   573→        self.list.controls.append(box)
+   574→
+   575→    @staticmethod
+   576→    def _bg(m: Msg):
+   577→        return {"user": ft.Colors.PRIMARY_CONTAINER, "assistant": ft.Colors.SURFACE_CONTAINER_HIGH,
+   578→                "result": ft.Colors.SURFACE_CONTAINER}[m.role]
+   579→
+   580→    def add(self, m: Msg) -> None:
+   581→        if self.list.controls and not self.widgets:
+   582→            self.list.controls.clear()                              # drop the empty-state hint
+   583→        self._append(m)
+   584→        self._update_usage()
+   585→        self.page.update()
+   586→
+   587→    def remove(self, m: Msg) -> None:
+   588→        w = self.widgets.pop(id(m), None)
+   589→        if w in self.list.controls:
+   590→            self.list.controls.remove(w)
+   591→        self.page.update()
+   592→
+   593→    def note(self, text: str) -> None:
+   594→        self.list.controls.append(ft.Text(text, size=11, opacity=0.6, italic=True))
+   595→        self.page.update()
+   596→
+   597→    def refresh_msg(self, m: Msg) -> None:
+   598→        if (w := self.widgets.get(id(m))) is not None:
+   599→            w.content = self._content(m)
+   600→        self._update_usage()
+   601→        self.page.update()
+   602→
+   603→    def stream(self, m: Msg) -> None:
+   604→        if id(m) in self._pending:
+   605→            return
+   606→        self._pending.add(id(m))
+   607→        self.page.run_task(self._flush, m)
+   608→
+   609→    async def _flush(self, m: Msg) -> None:
+   610→        await asyncio.sleep(0.12)
+   611→        self._pending.discard(id(m))
+   612→        self.refresh_msg(m)
+   613→
+   614→    def _update_usage(self) -> None:
+   615→        n = sum(estimate_tokens(m.text) for m in self.ctl.msgs)
+   616→        self.usage.value = f"~{n:,} tokens in this chat (estimate)"
+   617→
+   618→    def _content(self, m: Msg) -> ft.Control:
+   619→        hint = ft.Text(f"~{estimate_tokens(m.text)} tokens", size=10, opacity=0.5)
+   620→        if m.role == "user":
+   621→            return ft.Column([ft.Text(m.text, selectable=True), hint], spacing=2)
+   622→        if m.role == "result":
+   623→            return self._result(m)
+   624→        parts: list[ft.Control] = []
+   625→        for b in split_blocks(m.text):
+   626→            parts.append(self._code(b) if b.kind == "code" else
+   627→                         ft.Markdown(b.content, selectable=True, extension_set=ft.MarkdownExtensionSet.GITHUB_WEB))
+   628→        if not parts:
+   629→            parts.append(ft.ProgressRing(width=18, height=18, stroke_width=2))
+   630→        # if the setting is on and this message used native
+   631→        # tool-calling, append a collapsible block with the raw tool-call payloads.
+   632→        if m.tool_calls and getattr(self.ctl.s, "ai_show_tool_calls", False):
+   633→            parts.append(self._tool_calls_block(m))
+   634→        # add a "Branch from here" button to assistant messages
+   635→        # that have messages after them (i.e. there's something to discard).
+   636→        msg_index = self.ctl.msgs.index(m) if m in self.ctl.msgs else -1
+   637→        if msg_index >= 0 and self._can_branch(msg_index):
+   638→            parts.append(ft.Row([
+   639→                hint,
+   640→                ft.TextButton("Branch from here", icon=ft.Icons.CALL_SPLIT, height=32,
+   641→                               on_click=lambda _, i=msg_index: self._branch(i)),
+   642→            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+   643→        else:
+   644→            parts.append(hint)
+   645→        return ft.Column(parts, spacing=6)
+   646→
+   647→    # ---------------------------------------------------------------- branching
+   648→    def _can_branch(self, index: int) -> bool:
+   649→        """True if branching at this index makes sense."""
+   650→        from services.chat_branch import can_branch
+   651→        return can_branch(self.ctl.msgs, index)
+   652→
+   653→    def _branch(self, index: int) -> None:
+   654→        """Truncate the conversation to messages[0..index], discarding the rest."""
+   655→        from services.chat_branch import branch_from, branch_summary
+   656→        msgs = self.ctl.msgs
+   657→        summary = branch_summary(msgs, index)
+   658→        last_msg = msgs[index].text[:60] + "…" if len(msgs[index].text) > 60 else msgs[index].text
+   659→
+   660→        def do_branch() -> None:
+   661→            try:
+   662→                self.ctl.msgs = branch_from(msgs, index)
+   663→                self.ctl.persist()
+   664→                self.rebuild()
+   665→                toast(self.page, f"Branched: {summary}")
+   666→            except IndexError as e:
+   667→                toast(self.page, str(e), error=True)
+   668→
+   669→        confirm(self.page, "Branch from here?",
+   670→                f"This keeps everything up to and including this reply:\n\n"
+   671→                f"\"{last_msg}\"\n\n{summary}.\n"
+   672→                f"The discarded messages are removed from this chat.",
+   673→                do_branch, yes_label="Branch")
+   674→
+   675→    def _tool_calls_block(self, m: Msg) -> ft.Control:
+   676→        """a collapsible block showing the raw tool-call payloads."""
+   677→        from services.tool_inspect import format_tool_calls, summary
+   678→        formatted = format_tool_calls(m.tool_calls)
+   679→        badge = summary(m)
+   680→        return ft.ExpansionTile(
+   681→            title=ft.Row([
+   682→                ft.Icon(ft.Icons.CODE, size=16, opacity=0.7),
+   683→                ft.Text(f"Tool calls · {badge}", size=12, weight=ft.FontWeight.W_600, opacity=0.8),
+   684→            ], spacing=6),
+   685→            controls=[
+   686→                ft.Container(
+   687→                    padding=ft.Padding.all(8),
+   688→                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+   689→                    border_radius=theme.RADIUS,
+   690→                    content=ft.Text(formatted, font_family="monospace", size=10,
+   691→                                     selectable=True, no_wrap=False))
+   692→            ],
+   693→            initially_expanded=False)
+   694→
+   695→    def _result(self, m: Msg) -> ft.Control:
+   696→        lines = m.text.splitlines()
+   697→        shown = "\n".join(lines[:14]) + (f"\n… ({len(lines) - 14} more lines)" if len(lines) > 14 else "")
+   698→        who = "AI ran" if m.ai else "You ran"
+   699→        status = "declined" if m.exit is None else f"exit {m.exit}"
+   700→        return ft.Column([
+   701→            ft.Row([ft.Icon(ft.Icons.TERMINAL, size=16), ft.Text(f"{who} · {status}", size=12,
+   702→                                                                  weight=ft.FontWeight.W_600,
+   703→                                                                  color=ft.Colors.ERROR if m.exit not in (0, None) else None)]),
+   704→            ft.Text(m.cmd, font_family="monospace", size=11, selectable=True, opacity=0.8),
+   705→            ft.Text(shown, font_family="monospace", size=11, selectable=True)], spacing=4)
+   706→
+   707→    def _code(self, b) -> ft.Control:
+   708→        ctl = self.ctl
+   709→        rows: list[ft.Control] = [
+   710→            ft.Row([ft.Text(b.lang or "code", size=11, opacity=0.6, expand=True),
+   711→                    ft.IconButton(ft.Icons.COPY, icon_size=18, width=40, height=40, tooltip="Copy",
+   712→                                  on_click=lambda _, t=b.content: self.page.run_task(ctl.ctx.terminal.copy_text, t))],
+   713→                   vertical_alignment=ft.CrossAxisAlignment.CENTER),
+   714→            ft.Text(b.content, font_family="monospace", size=12, selectable=True)]
+   715→        if b.is_command:
+   716→            r = classify(b.content)
+   717→            cmd = b.content.strip()
+   718→            rows.append(ft.Row([
+   719→                ft.Container(ft.Text(r.level.upper(), size=10, weight=ft.FontWeight.W_700, color=ft.Colors.WHITE),
+   720→                             bgcolor=RISK_COLORS[r.level], padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+   721→                             border_radius=4),
+   722→                ft.Text(r.explanation + ("  ·  may print secrets" if r.sensitive else ""), size=11, expand=True)],
+   723→                vertical_alignment=ft.CrossAxisAlignment.CENTER))
+   724→            rows.append(ft.Row([
+   725→                ft.FilledTonalButton("Run", icon=ft.Icons.PLAY_ARROW, height=40,
+   726→                                     on_click=lambda _, c=cmd: self.page.run_task(ctl.run_clicked, c)),
+   727→                ft.TextButton("Terminal", icon=ft.Icons.TERMINAL, height=40,
+   728→                              on_click=lambda _, c=cmd: self.page.run_task(ctl.terminal_clicked, c, self.on_close)),
+   729→                ft.TextButton("Snippet", icon=ft.Icons.BOOKMARK_ADD, height=40,
+   730→                              on_click=lambda _, c=cmd: ctl.ctx.save_snippet(c))],
+   731→                scroll=ft.ScrollMode.AUTO, spacing=0))
+   732→        return ft.Container(ft.Column(rows, spacing=4), padding=8, border_radius=8,
+   733→                            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST)
+   734→
+   735→    # ---- composer ----
+   736→    def set_input(self, text: str) -> None:
+   737→        self.input.value = text
+   738→        self.page.update()
+   739→
+   740→    def set_running(self, running: bool, update: bool = True) -> None:
+   741→        self.send_btn.icon = ft.Icons.STOP_CIRCLE if running else ft.Icons.SEND
+   742→        self.send_btn.tooltip = self._t("Stop") if running else self._t("Send")
+   743→        self.send_btn.on_click = (lambda _: self.ctl.stop()) if running else (lambda _: self._send())
+   744→        if update:
+   745→            self.page.update()
+   746→
+   747→    def _send(self) -> None:
+   748→        text = self.input.value or ""
+   749→        if not text.strip():
+   750→            return
+   751→        self.input.value = ""
+   752→        self.page.update()
+   753→        self.page.run_task(self.ctl.send, text)
+   754→
+   755→    # ---- dialogs ----
+   756→    async def _preview(self) -> None:
+   757→        text, n = await self.ctl.preview()
+   758→        self.page.show_dialog(ft.AlertDialog(
+   759→                        title=ft.Text("What will be sent"), scrollable=True,
+   760→            content=ft.Container(width=340, content=ft.Column([
+   761→                ft.Text(f"{n} secret(s) masked before sending." if n else "No secrets detected.", size=12),
+   762→                ft.Text(text, size=11, font_family="monospace", selectable=True)], tight=True)),
+   763→            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]))
+   764→
+   765→    def _export(self) -> None:
+   766→        self.page.show_dialog(ft.AlertDialog(
+   767→            scrollable=True,
+   768→            title=ft.Text("Export chat"), content=ft.Column([
+   769→                ft.Text("Long-press to select and copy. This is the unredacted local history.", size=12),
+   770→                ft.TextField(value=export_text(self.ctl.msgs), multiline=True, min_lines=6, max_lines=10,
+   771→                             read_only=True)], tight=True, width=340),
+   772→            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]))
+   773→
+   774→    def _context_dialog(self) -> None:
+   775→        c = self.ctl.s.ai_context
+   776→
+   777→        def sw(key: str, label: str) -> ft.Control:
+   778→            def ch(e):
+   779→                c[key] = e.control.value
+   780→                self.ctl.ctx.store.save()
+   781→            return ft.Switch(label=label, value=c.get(key, False), on_change=ch)
+   782→
+   783→        def lines(e):
+   784→            c["term"] = int(e.control.value)
+   785→            self.ctl.ctx.store.save()
+   786→
+   787→        self.page.show_dialog(ft.AlertDialog(
+   788→                        title=ft.Text("Shared context"), scrollable=True,
+   789→            content=ft.Container(width=340, content=ft.Column([
+   790→                ft.Text("Choose what the AI can see alongside your messages. Secrets are always redacted.",
+   791→                        size=12),
+   792→                sw("os", "OS / distro / kernel"), sw("shell", "Shell"), sw("cwd", "File-manager folder"),
+   793→                sw("pkg", "Package manager"), sw("services", "Running services (runs one command)"),
+   794→                ft.Dropdown(label="Last terminal lines", value=str(c.get("term", 0)), on_select=lines,
+   795→                            options=[ft.DropdownOption(key=str(n), text="Off" if n == 0 else f"{n} lines")
+   796→                                     for n in (0, 20, 50, 100)])], tight=True)),
+   797→            actions=[ft.TextButton("Done", on_click=lambda _: self.page.pop_dialog())]))
+   798→
+   799→
+   800→# ====================================================================== profile manager
+   801→def open_profiles(ctx: AppContext, on_change: Optional[Callable[[], None]] = None) -> None:
+   802→    page = ctx.page
+   803→    col = ft.ListView(spacing=6, expand=True)
+   804→
+   805→    def changed() -> None:
+   806→        draw()
+   807→        if on_change:
+   808→            on_change()
+   809→        page.update()
+   810→
+   811→    def draw() -> None:
+   812→        active = ctx.chat.profile() if ctx.chat else None
+   813→        rows = []
+   814→        for p in ctx.ai_profiles.list():
+   815→            def use(_, p=p):
+   816→                ctx.store.data.ai_active_profile = p.id
+   817→                ctx.store.save()
+   818→                changed()
+   819→
+   820→            def delete(_, p=p):
+   821→                confirm(page, "Delete profile?", f"“{p.name}” and its saved key will be removed.",
+   822→                        lambda: (ctx.ai_profiles.delete(p.id), changed()), yes_label="Delete")
+   823→            rows.append(ft.Row([
+   824→                ft.Icon(ft.Icons.CHECK_CIRCLE if active and active.id == p.id else ft.Icons.CIRCLE_OUTLINED, size=18),
+   825→                ft.Column([ft.Text(p.name, weight=ft.FontWeight.W_600),
+   826→                           ft.Text(f"{KINDS[p.kind]} · {p.model}", size=11, opacity=0.7)], spacing=0, expand=True),
+   827→                ft.IconButton(ft.Icons.CHECK, tooltip="Use", width=44, height=44, on_click=use),
+   828→                ft.IconButton(ft.Icons.EDIT, tooltip="Edit", width=44, height=44,
+   829→                              on_click=lambda _, p=p: open_profile_editor(ctx, p, changed)),
+   830→                ft.IconButton(ft.Icons.DELETE, tooltip="Delete", width=44, height=44, on_click=delete)]))
+   831→        col.controls = rows or [ft.Text("No profiles yet. Add one to start chatting.", opacity=0.7)]
+   832→
+   833→    draw()
+   834→    page.show_dialog(ft.AlertDialog(
+   835→        scrollable=True,
+   836→        title=ft.Text("AI profiles"), content=ft.Container(width=340, height=320, content=col),
+   837→        actions=[ft.TextButton("Add profile", icon=ft.Icons.ADD,
+   838→                               on_click=lambda _: open_profile_editor(ctx, None, changed)),
+   839→                 ft.TextButton("Close", on_click=lambda _: page.pop_dialog())]))
+   840→
+   841→
+   842→def open_profile_editor(ctx: AppContext, existing: Optional[AIProfile], done: Callable[[], None]) -> None:
+   843→    page = ctx.page
+   844→    p = existing or AIProfile(name="", kind="openai")
+   845→    name = ft.TextField(label="Name", value=p.name)
+   846→    kind = ft.Dropdown(label="Provider type", value=p.kind,
+   847→                       options=[ft.DropdownOption(key=k, text=v) for k, v in KINDS.items()])
+   848→    base = ft.TextField(label="Base URL", value=p.base_url, hint_text=DEFAULT_URLS[p.kind])
+   849→    key = ft.TextField(label="API key", password=True, can_reveal_password=True,
+   850→                       hint_text="Leave blank to keep the saved key" if p.api_key_enc else "Paste your key")
+   851→    no_key = ft.Switch(label="No API key (local model)", value=bool(existing and not existing.api_key_enc))
+   852→    model = ft.TextField(label="Model", value=p.model)
+   853→    models_dd = ft.Dropdown(label="Available models", visible=False,
+   854→                            on_select=lambda e: (setattr(model, "value", e.control.value), page.update()))
+   855→    temp = ft.Slider(min=0, max=2, divisions=20, value=p.temperature, label="{value}")
+   856→    max_tok = ft.TextField(label="Max tokens", value=str(p.max_tokens), keyboard_type=ft.KeyboardType.NUMBER)
+   857→    headers = ft.TextField(label="Custom headers (one “Name: value” per line)", multiline=True, min_lines=2,
+   858→                           max_lines=4, value="\n".join(f"{k}: {v}" for k, v in p.headers.items()))
+   859→    result = ft.Text("", size=12)
+   860→
+   861→    def on_kind(e):
+   862→        base.hint_text = DEFAULT_URLS[e.control.value]
+   863→        page.update()
+   864→    kind.on_select = on_kind
+   865→
+   866→    def collect() -> tuple[AIProfile, Optional[str]]:
+   867→        hdrs = {}
+   868→        for line in (headers.value or "").splitlines():
+   869→            if ":" in line:
+   870→                k, v = line.split(":", 1)
+   871→                if k.strip():
+   872→                    hdrs[k.strip()] = v.strip()
+   873→        try:
+   874→            mt = int(max_tok.value)
+   875→        except ValueError:
+   876→            mt = 0
+   877→        prof = replace(p, name=name.value.strip(), kind=kind.value, base_url=base.value.strip(),
+   878→                       model=model.value.strip(), temperature=round(temp.value, 1), max_tokens=mt, headers=hdrs)
+   879→        k = "" if no_key.value else (key.value if key.value else None)
+   880→        return prof, k
+   881→
+   882→    async def config():
+   883→        prof, k = collect()
+   884→        if k is None and prof.api_key_enc and not await ctx.ensure_unlocked():
+   885→            return None
+   886→        return ctx.ai_profiles.config(prof, ctx.vault, key_override=k)
+   887→
+   888→    async def fetch(_):
+   889→        try:
+   890→            cfg = await config()
+   891→            if cfg is None:
+   892→                return
+   893→            result.value, result.color = "Fetching models…", None
+   894→            page.update()
+   895→            names = await client.list_models(cfg)
+   896→        except (ValueError, VaultError, ProviderError) as e:
+   897→            result.value, result.color = f"✗ {getattr(e, 'message', None) or e}", ft.Colors.ERROR
+   898→            page.update()
+   899→            return
+   900→        models_dd.options = [ft.DropdownOption(key=n, text=n) for n in names]
+   901→        models_dd.visible = bool(names)
+   902→        result.value, result.color = f"{len(names)} model(s) found.", ft.Colors.GREEN
+   903→        page.update()
+   904→
+   905→    async def test(_):
+   906→        try:
+   907→            cfg = await config()
+   908→            if cfg is None:
+   909→                return
+   910→            result.value, result.color = "Testing…", None
+   911→            page.update()
+   912→            msg = await client.test_connection(cfg)
+   913→        except (ValueError, VaultError, ProviderError) as e:
+   914→            result.value, result.color = f"✗ {getattr(e, 'message', None) or e}", ft.Colors.ERROR
+   915→            page.update()
+   916→            return
+   917→        result.value, result.color = "✓ " + msg, ft.Colors.GREEN
+   918→        page.update()
+   919→
+   920→    async def save(_):
+   921→        prof, k = collect()
+   922→        try:
+   923→            ctx.ai_profiles.validate(prof)
+   924→            if k and not await ctx.ensure_unlocked():
+   925→                return
+   926→            ctx.ai_profiles.save(prof, k, ctx.vault)
+   927→        except (ValueError, VaultError) as e:
+   928→            toast(page, str(e), error=True)
+   929→            return
+   930→        if not ctx.store.data.ai_active_profile:
+   931→            ctx.store.data.ai_active_profile = prof.id
+   932→            ctx.store.save()
+   933→        page.pop_dialog()
+   934→        done()
+   935→
+   936→    page.show_dialog(ft.AlertDialog(
+   937→                title=ft.Text("Edit profile" if existing else "New profile"), scrollable=True,
+   938→        content=ft.Container(width=340, content=ft.Column([
+   939→            name, kind, base, key, no_key, model,
+   940→            ft.Row([ft.TextButton("Fetch models", icon=ft.Icons.CLOUD_DOWNLOAD, on_click=fetch)]), models_dd,
+   941→            ft.Text("Temperature", size=12), temp, max_tok, headers,
+   942→            ft.Text("Local servers (Ollama, LM Studio, vLLM, llama.cpp) work with plain http:// LAN URLs "
+   943→                    "and no key.", size=11, opacity=0.7), result], tight=True, spacing=theme.SPACE)),
+   944→        actions=[ft.TextButton("Test", on_click=test),
+   945→                 ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
+   946→                 ft.FilledButton("Save", on_click=save)]))
+   947→

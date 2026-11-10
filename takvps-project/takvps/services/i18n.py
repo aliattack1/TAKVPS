@@ -679,6 +679,13 @@ TRANSLATIONS = {
     "Error:": "خطا:",
     "Copy": "کپی",
 
+    # ---- Myket store integration ----
+    "Couldn't open Myket. Is it installed?":
+    "باز کردن مایکت ممکن نشد. آیا نصب است؟",
+    "Rate on Myket?": "در مایکت امتیاز بدهید؟",
+    "This will open Myket's rating page for TAKVPS. You can rate and review the app there.":
+    "این کار صفحه امتیازدهی مایکت را برای TAKVPS باز می‌کند. می‌توانید در آنجا به برنامه امتیاز بدهید و نظر بنویسید.",
+
     "Immediately": "بلافاصله",
     "1 minute": "۱ دقیقه",
     "5 minutes": "۵ دقیقه",
@@ -4144,6 +4151,167 @@ TRANSLATIONS = {
     "Fetching files…": "در حال دریافت فایل‌ها…",
     "✓ Files are identical.": "✓ فایل‌ها یکسان هستند.",
     "File path on active server": "مسیر فایل روی سرور فعال",
+
+    # ---- installflow.py ----
+    "Also run the hello-world test container": "اجرای کانتینر آزمایشی hello-world نیز انجام شود",
+    "Preflight checks": "بررسی‌های پیش‌نیاز",
+    "Read-only checks only.": "فقط بررسی‌های فقط‌خواندنی.",
+    "What will happen": "چه کاری انجام خواهد شد",
+    "Installation can't continue: {blockers}. Nothing was changed.": "نصب نمی‌تواند ادامه یابد: {blockers}. چیزی تغییر نکرد.",
+
+    # ---- livelog.py ----
+    "Following…": "در حال پیگیری…",
+    "Filter lines": "فیلتر خطوط",
+    "Paused (still collecting)": "متوقف شد (هنوز در حال دریافت)",
+
+    # ---- palette.py ----
+    "No matches.": "موردی مطابقت ندارد.",
+    "Search pages, servers, commands, services, files…": "جستجوی صفحات، سرورها، دستورات، سرویس‌ها، فایل‌ها…",
+
+    # ---- context.py ----
+    "Couldn't open the browser.": "باز کردن مرورگر ممکن نشد.",
+    "The code editor is loading.": "ویرایشگر کد در حال بارگذاری است.",
+    "This user has no sudo access on the server.": "این کاربر روی سرور دسترسی sudo ندارد.",
+
+    # ---- lock.py ----
+    "TAKVPS is locked": "TAKVPS قفل است",
+
+    # ---- chat.py ----
+    "Add profile": "افزودن پروفایل",
+    "Ask anything about this server, or use a quick action below. Suggested commands show their risk level before you run them.": "هرچه درباره این سرور می‌خواهید بپرسید، یا از یک اقدام سریع زیر استفاده کنید. دستورات پیشنهادی پیش از اجرا، سطح ریسک خود را نشان می‌دهند.",
+    "Choose what the AI can see alongside your messages. Secrets are always redacted.": "انتخاب کنید هوش مصنوعی چه چیزهایی را در کنار پیام‌های شما ببیند. اطلاعات محرمانه همیشه مخفی می‌شوند.",
+    "Custom headers (one “Name: value” per line)": "سرآیندهای سفارشی (یک «Name: value» در هر خط)",
+    "Edit profile": "ویرایش پروفایل",
+    "Fetch models": "دریافت مدل‌ها",
+    "Last terminal lines": "آخرین خطوط ترمینال",
+    "Leave blank to keep the saved key": "برای نگه‌داشتن کلید ذخیره‌شده، خالی بگذارید",
+    "Long-press to select and copy. This is the unredacted local history.": "برای انتخاب و کپی، نگه‌دارید. این تاریخچه محلی بدون مخفی‌سازی است.",
+    "Max tokens": "حداکثر توکن",
+    "No API key (local model)": "بدون کلید API (مدل محلی)",
+    "No profiles yet. Add one to start chatting.": "هنوز پروفایلی وجود ندارد. برای شروع گفتگو یکی اضافه کنید.",
+    "No terminal output yet — paste the text into the message.": "هنوز خروجی ترمینالی وجود ندارد — متن را در پیام جای‌گذاری کنید.",
+    "Provider type": "نوع ارائه‌دهنده",
+    "Set up an AI profile first.": "ابتدا یک پروفایل هوش مصنوعی تنظیم کنید.",
+    "Shared context": "زمینه مشترک",
+    "The model returned an empty reply.": "مدل پاسخ خالی برگرداند.",
+    "Type or paste a command in the box first.": "ابتدا یک دستور را در کادر تایپ یا جای‌گذاری کنید.",
+    "What will be sent": "چه چیزی ارسال خواهد شد",
+    "Branch from here": "شاخه‌سازی از اینجا",
+    "Branch from here?": "شاخه‌سازی از اینجا؟",
+
+    # ---- connections.py (additional) ----
+    "Added to the AI assistant's system prompt when this server is active. Use it for hard constraints the model should never violate.": "به پرومپت سیستم دستیار هوش مصنوعی وقتی این سرور فعال است اضافه می‌شود. از آن برای محدودیت‌های سخت استفاده کنید که مدل هرگز نباید نقض کند.",
+    "Blank = ask each time": "خالی = هر بار پرسیده شود",
+    "Choose an export passphrase (min 8 chars)": "یک رمز عبور برای خروجی انتخاب کنید (حداقل ۸ کاراکتر)",
+    "Connect to a server first, then use this to install the key.": "ابتدا به یک سرور متصل شوید، سپس از این گزینه برای نصب کلید استفاده کنید.",
+    "Could not read that file. Paste the key text instead.": "خواندن آن فایل ممکن نشد. متن کلید را به‌جای آن جای‌گذاری کنید.",
+    "Encrypted export": "خروجی رمزگذاری‌شده",
+    "Export passphrase": "رمز عبور خروجی",
+    "Generate": "تولید",
+    "Generate SSH key pair": "تولید جفت کلید SSH",
+    "Generate a key first.": "ابتدا یک کلید تولید کنید.",
+    "Generate new…": "تولید جدید…",
+    "Generates a new key pair in OpenSSH format. The private key will fill the connection editor's key field; the public key below must be installed on the server before you can connect.": "یک جفت کلید جدید با فرمت OpenSSH تولید می‌کند. کلید خصوصی فیلد کلید ویرایشگر اتصال را پر می‌کند؛ کلید عمومی زیر باید پیش از اتصال روی سرور نصب شود.",
+    "Import key file": "وارد کردن فایل کلید",
+    "Install on server…": "نصب روی سرور…",
+    "Key passphrase (optional)": "رمز عبور کلید (اختیاری)",
+    "Leave blank to keep saved": "خالی بگذارید تا ذخیره‌شده باقی بماند",
+    "Long-press the text to select and copy it. It contains your saved credentials, encrypted with the passphrase you just chose. Keep that passphrase safe.": "برای انتخاب و کپی، متن را نگه‌دارید. این متن شامل اعتبارنامه‌های ذخیره‌شده شماست که با رمز عبوری که تازه انتخاب کردید رمزگذاری شده است. آن رمز عبور را در جای امن نگه‌دارید.",
+    "Nothing to export.": "چیزی برای خروجی گرفتن نیست.",
+    "Passphrase must be at least 8 characters.": "رمز عبور باید حداقل ۸ کاراکتر باشد.",
+    "Paste export text": "متن خروجی را جای‌گذاری کنید",
+    "Saved — paste to replace": "ذخیره شد — برای جایگزینی، جای‌گذاری کنید",
+    "Select private key file": "انتخاب فایل کلید خصوصی",
+    "SSH key": "کلید SSH",
+    "That key is already authorized on this server.": "آن کلید قبلاً روی این سرور مجاز شده است.",
+    "e.g.": "مثلاً",
+
+    # ---- terminal.py (additional) ----
+    "Copy all output": "کپی کل خروجی",
+    "Copy line": "کپی خط",
+    "Copy range": "کپی محدوده",
+    "Could not start a shell on the server.": "راه‌اندازی یک shell روی سرور ممکن نشد.",
+    "Create + attach": "ایجاد + اتصال",
+    "Ctrl": "Ctrl",
+    "Enter valid line numbers.": "شماره خطوط معتبر وارد کنید.",
+    "Find in output…": "جستجو در خروجی…",
+    "From line": "از خط",
+    "Kill session": "پایان نشست",
+    "New terminal": "ترمینال جدید",
+    "No command history yet.": "هنوز تاریخچه دستوری وجود ندارد.",
+    "No persistent sessions on this server yet.": "هنوز نشست دائمی روی این سرور وجود ندارد.",
+    "Or copy a range:": "یا یک محدوده کپی کنید:",
+    "Or select manually below:": "یا به‌صورت دستی زیر انتخاب کنید:",
+    "Pick a session name first.": "ابتدا یک نام نشست انتخاب کنید.",
+    "Save to file": "ذخیره در فایل",
+    "Send to AI": "ارسال به هوش مصنوعی",
+    "Send to AI?": "ارسال به هوش مصنوعی؟",
+    "Session name (letters, digits, _, -)": "نام نشست (حروف، ارقام، _، -)",
+    "Start a new persistent session:": "شروع یک نشست دائمی جدید:",
+    "Terminal output copied.": "خروجی ترمینال کپی شد.",
+    "That session name has invalid characters.": "آن نام نشست دارای نویسه‌های نامعتبر است.",
+    "The terminal is empty.": "ترمینال خالی است.",
+    "Tip: detach inside the session with Ctrl-B then D; the session keeps running on the server.": "نکته: داخل نشست با Ctrl-B سپس D جدا شوید؛ نشست روی سرور به اجرا ادامه می‌دهد.",
+    "To line": "تا خط",
+    "tmux isn't installed on this server — opening a normal shell.": "tmux روی این سرور نصب نیست — در حال باز کردن یک shell معمولی.",
+    "tmux isn't installed on this server. Install it (`apt install tmux` etc.) to enable persistent sessions.": "tmux روی این سرور نصب نیست. آن را نصب کنید (مانند `apt install tmux`) تا نشست‌های دائمی فعال شوند.",
+    "Couldn't access the clipboard here.": "دسترسی به کلیپ‌بورد در اینجا ممکن نشد.",
+    "Line you pressed:": "خطی که فشار دادید:",
+    "   — session closed, tap + for a new one": "   — نشست بسته شد، برای نشست جدید + را بزنید",
+
+    # ---- snippets.py (additional) ----
+    "Create pack text": "ایجاد متن بسته",
+    "Edit command": "ویرایش دستور",
+    "Edit deploy recipe": "ویرایش دستورالعمل دیپلوی",
+    "Export my commands…": "خروجی گرفتن از دستورات من…",
+    "Export pack": "خروجی بسته",
+    "Group (optional)": "گروه (اختیاری)",
+    "Health check (URL or command, optional)": "بررسی سلامت (URL یا دستور، اختیاری)",
+    "Icon": "آیکون",
+    "Import selected": "وارد کردن موارد انتخاب‌شده",
+    "Long-press the text to select and copy. Commands are plain text, so don't include secrets.": "برای انتخاب و کپی، متن را نگه‌دارید. دستورات متن ساده هستند، پس اطلاعات حساس را در آن‌ها قرار ندهید.",
+    "Nothing has been run yet.": "هنوز چیزی اجرا نشده است.",
+    "Nothing to export yet.": "هنوز چیزی برای خروجی گرفتن نیست.",
+    "Only for this server": "فقط برای این سرور",
+    "Paste pack text to import": "متن بسته را برای وارد کردن جای‌گذاری کنید",
+    "Preview import": "پیش‌نمایش وارد کردن",
+    "Project folder": "پوشه پروژه",
+    "Review each command. Dangerous ones are unchecked by default.": "هر دستور را بررسی کنید. موارد خطرناک به‌صورت پیش‌فرض علامت نخورده‌اند.",
+    "Run in background (nohup, log in /tmp/takvps-logs)": "اجرا در پس‌زمینه (nohup، لاگ در /tmp/takvps-logs)",
+    "Service / container / command": "سرویس / کانتینر / دستور",
+    "Snippet packs": "بسته‌های اسنیپت",
+    "Then restart": "سپس راه‌اندازی مجدد",
+    "Use {{name}} for values to ask each time": "از {{name}} برای مقادیری که هر بار پرسیده می‌شوند استفاده کنید",
+    "Values are inserted shell-quoted.": "مقادیر به‌صورت shell-quoted درج می‌شوند.",
+    "Working directory (optional)": "دایرکتوری کاری (اختیاری)",
+    "New command": "دستور جدید",
+    "New deploy recipe": "دستورالعمل دیپلوی جدید",
+
+    # ---- files.py (additional) ----
+    "Calculate folder size": "محاسبه اندازه پوشه",
+    "Deleted forever.": "برای همیشه حذف شد.",
+    "Enter 3 octal digits, e.g. 644.": "۳ رقم مبنای ۸ وارد کنید، مثلاً 644.",
+    "Move to bin": "انتقال به سطل",
+    "Nothing to download (the folder is empty).": "چیزی برای دانلود وجود ندارد (پوشه خالی است).",
+    "Open the destination folder and tap “Paste here”.": "پوشه مقصد را باز کنید و «اینجا جای‌گذاری کن» را بزنید.",
+    "Recycle Bin emptied.": "سطل بازیافت خالی شد.",
+    "The picker didn't provide file paths on this platform.": "انتخاب‌گر فایل در این پلتفرم مسیر فایل ارائه نکرد.",
+
+    # ---- settings.py (remaining security/lock strings) ----
+    "App lock enabled.": "قفل برنامه فعال شد.",
+    "Passphrase protection disabled.": "محافظت با رمز عبور غیرفعال شد.",
+    "Passphrase protection enabled. You'll be asked for it when needed.":
+    "محافظت با رمز عبور فعال شد. در صورت نیاز از شما پرسیده می‌شود.",
+    "Passphrase too short or did not match.":
+    "رمز عبور خیلی کوتاه است یا مطابقت ندارد.",
+
+    # ---- fleet.py (technical command-name labels kept as-is) ----
+    # `sudo` and `uptime` refer to the actual Linux commands; Persian UIs keep
+    # these command names in Latin script (cf. the W3C ALREQ guidance on Latin
+    # command tokens inside Persian text).
+    "sudo": "sudo",
+    "uptime": "uptime",
+    "e.g. Docker": "مثلاً Docker",
 }
 
 
@@ -4238,6 +4406,7 @@ RTL_ICON_MIRROR = {
     # List / formatting indentation (directional in text editors)
     "format_indent_increase": "format_indent_increase",
     "format_indent_decrease": "format_indent_decrease",
+
 }
 
 

@@ -1,0 +1,1212 @@
+     1→"""Terminal UI: tabs of PTY sessions rendered from the emulator in services/terminal.py.
+     2→
+     3→Input model (first try): a one-line TextField holds an invisible sentinel character. Whatever the
+     4→user types is diffed against the sentinel and sent straight to the PTY (so passwords, vim, etc.
+     5→work); deleting the sentinel sends Backspace. A toolbar provides Esc/Tab/Ctrl/arrows/symbols.
+     6→
+     7→additions:
+     8→- Persistent sessions: if `tmux` is on the server, new terminals attach to a named tmux session
+     9→  so they survive SSH drops. A "Sessions" button lists/creates/attaches/kills them.
+    10→- Long-press on any output row → "Send to AI" with that row + a few lines of surrounding context.
+    11→- Smart auto-scroll: the output list follows new output only while you're already at the bottom.
+    12→  Scrolling up to read older output no longer gets yanked back when new data arrives.
+    13→"""
+    14→from __future__ import annotations
+    15→
+    16→import asyncio
+    17→from typing import Optional
+    18→
+    19→import flet as ft
+    20→
+    21→from core.errors import TakError
+    22→from services.terminal import (BOLD, ITAL, REV, UNDER, Screen, TerminalSession, color_hex, ctrl_char,
+    23→                               key_sequence)
+    24→from services import tmux as tmux_svc
+    25→from services import term_search
+    26→from services import mouse as mouse_svc
+    27→from .. import theme
+    28→from ..components.common import toast
+    29→from ..context import AppContext
+    30→
+    31→BG, FG = "#0b0f14", "#d6dde6"
+    32→SENTINEL = "\u200b"
+    33→MAX_SCROLLBACK_CONTROLS = 600
+    34→# Auto-scroll tolerance: if the user is within this many px of the bottom, we treat them as
+    35→# "at the bottom" and keep following. Beyond that, we leave their scroll position alone.
+    36→SCROLL_BOTTOM_TOLERANCE_PX = 60
+    37→
+    38→
+    39→def _is_mobile() -> bool:
+    40→    """Detect if we're on a mobile platform (Android/iOS)."""
+    41→    import os
+    42→    # Check multiple indicators since the env var isn't always set.
+    43→    storage = os.environ.get("FLET_APP_STORAGE_DATA", "").lower()
+    44→    if "android" in storage or "ios" in storage:
+    45→        return True
+    46→    if os.environ.get("FLET_PLATFORM") in ("android", "ios"):
+    47→        return True
+    48→    # On packaged Android apps, the data dir path contains the package name.
+    49→    if "dev.takvps" in storage:
+    50→        return True
+    51→    return False
+    52→
+    53→
+    54→def _span(text: str, style: tuple) -> ft.TextSpan:
+    55→    fg, bg, fl = style
+    56→    if fl & REV:
+    57→        fg_c, bg_c = color_hex(bg) or BG, color_hex(fg) or FG
+    58→    else:
+    59→        fg_c, bg_c = color_hex(fg), color_hex(bg)
+    60→    return ft.TextSpan(text, ft.TextStyle(
+    61→        color=fg_c, bgcolor=bg_c, weight=ft.FontWeight.W_700 if fl & BOLD else None,
+    62→        italic=bool(fl & ITAL),
+    63→        decoration=ft.TextDecoration.UNDERLINE if fl & UNDER else None))
+    64→
+    65→
+    66→class TerminalController:
+    67→    def __init__(self, ctx: AppContext) -> None:
+    68→        self.ctx, self.page, self.s = ctx, ctx.page, ctx.store.data
+    69→        self.sessions: list[TerminalSession] = []
+    70→        self.active = 0
+    71→        self.view: Optional["TerminalView"] = None
+    72→        self.ctrl_armed = False
+    73→        self._clip = None
+    74→        # persistent sessions via tmux on the server.
+    75→        self.tmux_installed: Optional[bool] = None    # None = unknown (probed lazily)
+    76→        self.tmux_sessions: list[tmux_svc.TmuxSession] = []
+    77→        self.last_session_name: str = ""               # the name we last used, for "Reattach"
+    78→        # in-app command history (separate from shell's own history).
+    79→        # Captures lines the user types (Enter-terminated), so ↑/↓ can recall
+    80→        # them without depending on the remote shell's history file.
+    81→        self.cmd_history: list[str] = []
+    82→        self.cmd_history_idx: int = -1     # -1 = not browsing history
+    83→        # Track the terminal's current working directory so the file browser
+    84→        # can sync to it when the side panel is open.
+    85→        self.last_cwd: str = ""
+    86→        self._pending_cwd_check: bool = False
+    87→
+    88→    # ---------------------------------------------------------------- sessions
+    89→    @property
+    90→    def session(self) -> Optional[TerminalSession]:
+    91→        return self.sessions[self.active] if self.sessions else None
+    92→
+    93→    def size(self) -> tuple[int, int]:
+    94→        """Estimate cols/rows from the window size (monospace advance ≈ 0.6 × font size)."""
+    95→        fs = self.s.terminal_font_size
+    96→        wide = (self.page.width or 400) >= theme.PHONE_MAX_WIDTH
+    97→        w = (self.page.width or 400) - (96 if wide else 0) - 20
+    98→        h = (self.page.height or 700) - (300 if wide else 380)
+    99→        return max(20, int(w / (fs * 0.6))), max(8, int(h / (fs * 1.3)))
+   100→
+   101→    def build(self) -> ft.Control:
+   102→        self.view = TerminalView(self)
+   103→        self.page.run_task(self.ensure_session)
+   104→        # Probe tmux once on first build of the terminal page.
+   105→        self.page.run_task(self.refresh_tmux)
+   106→        return self.view.control
+   107→
+   108→    async def ensure_session(self) -> None:
+   109→        if not self.sessions and self.ctx.ssh.status.value == "connected":
+   110→            await self.new_session()
+   111→
+   112→    async def new_session(self, tmux_name: Optional[str] = None) -> None:
+   113→        """Open a new PTY. If `tmux_name` is given and tmux is installed, attach to that
+   114→        named session (creating it if needed) so the session persists across SSH drops."""
+   115→        if self.ctx.ssh.status.value != "connected":
+   116→            toast(self.page, "Not connected.", error=True)
+   117→            return
+   118→        # Lazy-probe tmux the first time someone asks for a persistent session.
+   119→        if tmux_name and self.tmux_installed is None:
+   120→            await self.refresh_tmux()
+   121→        command: Optional[str] = None
+   122→        if tmux_name:
+   123→            if not self.tmux_installed:
+   124→                toast(self.page, "tmux isn't installed on this server — opening a normal shell.", error=False)
+   125→            else:
+   126→                try:
+   127→                    command = tmux_svc.new_or_attach_command(tmux_name)
+   128→                    self.last_session_name = tmux_name
+   129→                except ValueError:
+   130→                    toast(self.page, "That session name has invalid characters.", error=True)
+   131→                    return
+   132→        cols, rows = self.size()
+   133→        sess = TerminalSession(self.ctx.ssh, self.page.run_task, cols, rows, self._on_update,
+   134→                               command=command)
+   135→        try:
+   136→            await sess.start()
+   137→        except TakError as e:
+   138→            toast(self.page, e.message, error=True)
+   139→            return
+   140→        except Exception:  # noqa: BLE001
+   141→            toast(self.page, "Could not start a shell on the server.", error=True)
+   142→            return
+   143→        # Make the tab name reflect the tmux session if we attached to one.
+   144→        if tmux_name:
+   145→            sess.name = f"⏵ {tmux_name}"
+   146→        self.sessions.append(sess)
+   147→        self.active = len(self.sessions) - 1
+   148→        if self.view:
+   149→            self.view.attach()
+   150→            self.page.update()
+   151→
+   152→    # ---- tmux session management ----
+   153→    async def refresh_tmux(self) -> None:
+   154→        """Probe tmux presence and refresh the list of running tmux sessions."""
+   155→        if self.ctx.ssh.status.value != "connected":
+   156→            self.tmux_installed = None
+   157→            self.tmux_sessions = []
+   158→            return
+   159→        try:
+   160→            r = await self.ctx.ssh.run("command -v tmux", timeout=8)
+   161→            self.tmux_installed = tmux_svc.is_installed(r)
+   162→        except TakError:
+   163→            self.tmux_installed = False
+   164→        if not self.tmux_installed:
+   165→            self.tmux_sessions = []
+   166→            return
+   167→        try:
+   168→            r = await self.ctx.ssh.run(tmux_svc.list_command(), timeout=8)
+   169→            self.tmux_sessions = tmux_svc.parse_sessions(r.stdout)
+   170→        except TakError:
+   171→            self.tmux_sessions = []
+   172→
+   173→    async def open_sessions_dialog(self) -> None:
+   174→        """Show the 'Persistent sessions' dialog: list / create / attach / kill."""
+   175→        if self.ctx.ssh.status.value != "connected":
+   176→            toast(self.page, "Not connected.", error=True)
+   177→            return
+   178→        await self.refresh_tmux()
+   179→        if self.tmux_installed is False:
+   180→            toast(self.page, "tmux isn't installed on this server. Install it (`apt install tmux` etc.) "
+   181→                  "to enable persistent sessions.", error=True)
+   182→            return
+   183→        view = self.view
+   184→        if view is None:
+   185→            return
+   186→        view.show_sessions_dialog()
+   187→
+   188→    async def kill_tmux_session(self, name: str) -> None:
+   189→        try:
+   190→            cmd = tmux_svc.kill_session_command(name)
+   191→            await self.ctx.ssh.run(cmd, timeout=10)
+   192→            toast(self.page, f"Killed tmux session '{name}'.")
+   193→        except (TakError, ValueError) as e:
+   194→            toast(self.page, getattr(e, "message", str(e)), error=True)
+   195→            return
+   196→        await self.refresh_tmux()
+   197→        if self.view:
+   198→            self.view.refresh_sessions_dialog()
+   199→
+   200→    def close_session(self, i: int) -> None:
+   201→        self.sessions.pop(i).close()
+   202→        self.active = max(0, min(self.active, len(self.sessions) - 1))
+   203→        if self.view:
+   204→            self.view.attach()
+   205→            self.page.update()
+   206→
+   207→    def select(self, i: int) -> None:
+   208→        self.active = i
+   209→        if self.view:
+   210→            self.view.attach()
+   211→            self.page.update()
+   212→
+   213→    def _on_update(self, sess: TerminalSession) -> None:
+   214→        if self.view and sess is self.session:
+   215→            self.view.request_render()
+   216→
+   217→    # ---------------------------------------------------------------- input
+   218→    def send(self, data: str) -> None:
+   219→        if (s := self.session) and s.alive:
+   220→            s.write(data)
+   221→
+   222→    def send_key(self, name: str) -> None:
+   223→        s = self.session
+   224→        self.send(key_sequence(name, bool(s and s.screen.app_cursor)))
+   225→
+   226→    def send_text(self, text: str) -> None:
+   227→        if self.ctrl_armed and len(text) == 1 and (c := ctrl_char(text)):
+   228→            text = c
+   229→            self.ctrl_armed = False
+   230→            if self.view:
+   231→                self.view.refresh_ctrl()
+   232→        self.send(text)
+   233→
+   234→    def toggle_ctrl(self) -> None:
+   235→        self.ctrl_armed = not self.ctrl_armed
+   236→        if self.view:
+   237→            self.view.refresh_ctrl()
+   238→            self.page.update()
+   239→
+   240→    # ---------------------------------------------------------------- command history
+   241→    def _capture_cmd_line(self) -> None:
+   242→        """Capture the last line of terminal output as a typed command."""
+   243→        s = self.session
+   244→        if s is None:
+   245→            return
+   246→        # Read the current screen text and get the last non-empty line.
+   247→        text = s.screen.text()
+   248→        lines = text.splitlines()
+   249→        # Walk backwards to find the last non-empty line (the command that was just run).
+   250→        for ln in reversed(lines):
+   251→            ln = ln.strip()
+   252→            if ln:
+   253→                # Don't capture prompts (ending in $, #, >) or empty lines.
+   254→                # Don't capture the same command twice in a row.
+   255→                if ln != "$" and not ln.endswith("#") and ln != ">" and \
+   256→                   (not self.cmd_history or ln != self.cmd_history[-1]):
+   257→                    self.cmd_history.append(ln)
+   258→                break
+   259→        # Cap history at 100 entries.
+   260→        if len(self.cmd_history) > 100:
+   261→            self.cmd_history = self.cmd_history[-100:]
+   262→
+   263→    def _history_prev(self) -> None:
+   264→        """Ctrl+↑: recall the previous command from local history."""
+   265→        if not self.cmd_history:
+   266→            return
+   267→        if self.cmd_history_idx == -1:
+   268→            self.cmd_history_idx = len(self.cmd_history) - 1
+   269→        elif self.cmd_history_idx > 0:
+   270→            self.cmd_history_idx -= 1
+   271→        else:
+   272→            return     # already at the oldest
+   273→        cmd = self.cmd_history[self.cmd_history_idx]
+   274→        # Clear the current line (Ctrl+U) then type the recalled command.
+   275→        self.send("\x15")     # Ctrl+U = clear line
+   276→        self.send(cmd)
+   277→
+   278→    def _history_next(self) -> None:
+   279→        """Ctrl+↓: recall the next command from local history."""
+   280→        if not self.cmd_history or self.cmd_history_idx == -1:
+   281→            return
+   282→        if self.cmd_history_idx < len(self.cmd_history) - 1:
+   283→            self.cmd_history_idx += 1
+   284→            cmd = self.cmd_history[self.cmd_history_idx]
+   285→        else:
+   286→            # Past the end → clear the line.
+   287→            self.cmd_history_idx = -1
+   288→            self.send("\x15")     # Ctrl+U = clear line
+   289→            return
+   290→        self.send("\x15")     # Ctrl+U = clear line
+   291→        self.send(cmd)
+   292→
+   293→    def show_history_dialog(self) -> None:
+   294→        """show a dialog listing the command history for easy recall."""
+   295→        if not self.cmd_history:
+   296→            toast(self.page, "No command history yet.")
+   297→            return
+   298→        col = ft.Column(spacing=2, scroll=ft.ScrollMode.AUTO, expand=True)
+   299→        for i, cmd in enumerate(reversed(self.cmd_history)):
+   300→            idx = len(self.cmd_history) - i
+   301→            def recall(_, c=cmd):
+   302→                self.page.pop_dialog()
+   303→                self.send("\x15")     # clear line
+   304→                self.send(c)
+   305→            col.controls.append(ft.Container(
+   306→                ink=True, on_click=recall, padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+   307→                content=ft.Row([
+   308→                    ft.Text(f"{idx}", size=10, opacity=0.5, width=30),
+   309→                    ft.Text(cmd, size=11, font_family="monospace", expand=True, no_wrap=True),
+   310→                ])))
+   311→        self.page.show_dialog(ft.AlertDialog(
+   312→            scrollable=True,
+   313→            title=ft.Text(f"Command history ({len(self.cmd_history)})"), modal=True,
+   314→            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(350, (page.height or 600) - 200), content=col),
+   315→            actions=[ft.TextButton("Clear history", on_click=lambda _: (setattr(self, "cmd_history", []), setattr(self, "cmd_history_idx", -1), self.page.pop_dialog())),
+   316→                     ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())]))
+   317→
+   318→    def on_key(self, e) -> None:
+   319→        """capture ALL keyboard events directly.
+   320→
+   321→        This replaces the old sentinel-TextField approach. Every key —
+   322→        printable, function keys, Tab, Ctrl+anything, arrows, Home/End/Ins —
+   323→        is routed straight to the PTY. No text field is needed for typing
+   324→        on desktop; the mobile toolbar still works for touch devices.
+   325→
+   326→        The old TextField is kept as a hidden fallback (for soft keyboards on
+   327→        phones where on_keyboard_event may not fire for printable chars).
+   328→        """
+   329→        key = getattr(e, "key", "")
+   330→        shift = getattr(e, "shift", False)
+   331→        ctrl = getattr(e, "ctrl", False)
+   332→        alt = getattr(e, "alt", False)
+   333→        meta = getattr(e, "meta", False)
+   334→        s = self.session
+   335→        if s is None or not s.alive:
+   336→            return
+   337→
+   338→        # ---- Function keys F1-F12 ----
+   339→        fn_map = {"F1": "f1", "F2": "f2", "F3": "f3", "F4": "f4",
+   340→                  "F5": "f5", "F6": "f6", "F7": "f7", "F8": "f8",
+   341→                  "F9": "f9", "F10": "f10", "F11": "f11", "F12": "f12"}
+   342→        if key in fn_map:
+   343→            self.send_key(fn_map[key])
+   344→            return
+   345→
+   346→        # ---- Special keys with Shift/Ctrl/Alt modifier combos ----
+   347→        special_names = {
+   348→            "ArrowUp": "up", "ArrowDown": "down", "ArrowLeft": "left",
+   349→            "ArrowRight": "right", "Escape": "esc", "Home": "home",
+   350→            "End": "end", "Page Up": "pgup", "Page Down": "pgdn",
+   351→            "Delete": "del", "Insert": "insert",
+   352→        }
+   353→        if key in special_names:
+   354→            base = special_names[key]
+   355→            # Ctrl+arrow = ESC [ 5 <dir>  (xterm sequence for Ctrl+arrow)
+   356→            if ctrl:
+   357→                self.send(f"\x1b[1;5{'ABCD'['up down left right'.index(base)]}" if base in ("up", "down", "left", "right") else key_sequence(base))
+   358→            elif shift and base in ("up", "down", "left", "right"):
+   359→                self.send(f"\x1b[1;2{'ABCD'['up down left right'.index(base)]}")
+   360→            elif alt and base in ("up", "down", "left", "right"):
+   361→                self.send(f"\x1b[1;3{'ABCD'['up down left right'.index(base)]}")
+   362→            else:
+   363→                self.send_key(base)
+   364→            return
+   365→
+   366→        # ---- Tab (intercept so the browser doesn't use it for focus nav) ----
+   367→        if key == "Tab":
+   368→            if shift:
+   369→                self.send_key("shift_tab")
+   370→            else:
+   371→                self.send_key("tab")
+   372→            return
+   373→
+   374→        # ---- Enter / Backspace ----
+   375→        if key == "Enter":
+   376→            self.send_key("enter")
+   377→            # capture the current input line for in-app history.
+   378→            self._capture_cmd_line()
+   379→            self.cmd_history_idx = -1     # reset browsing
+   380→            # After Enter, check if the cwd might have changed (cd command)
+   381→            self._pending_cwd_check = True
+   382→            self.page.run_task(self._check_cwd_after_enter)
+   383→            return
+   384→        if key == "Backspace":
+   385→            self.send_key("backspace")
+   386→            return
+   387→
+   388→        # ---- Ctrl+↑ / Ctrl+↓ for in-app command history ----
+   389→        # These are separate from shell's own ↑/↓ (which use plain ArrowUp/Down).
+   390→        # When the user does Ctrl+↑, we recall the previous command from our
+   391→        # local history and type it into the terminal (as if pasted).
+   392→        if ctrl and key == "ArrowUp":
+   393→            self._history_prev()
+   394→            return
+   395→        if ctrl and key == "ArrowDown":
+   396→            self._history_next()
+   397→            return
+   398→
+   399→        # ---- Ctrl+letter (and Ctrl+@, Ctrl+[, etc.) ----
+   400→        if ctrl and len(key) == 1:
+   401→            c = ctrl_char(key)
+   402→            if c:
+   403→                self.send(c)
+   404→                return
+   405→
+   406→        # ---- Alt+letter (ESC prefix) ----
+   407→        if alt and len(key) == 1 and key.isalpha():
+   408→            self.send("\x1b" + key)
+   409→            return
+   410→
+   411→        # ---- Printable characters (length 1, not a control key) ----
+   412→        # We only handle single-char keys here; multi-char key names (like
+   413→        # "Space", "Enter") are handled above. Some browsers send " " for
+   414→        # space, some send "Space" — both are covered.
+   415→        if key == " " or key == "Space":
+   416→            self.send(" ")
+   417→            return
+   418→        if len(key) == 1 and key.isprintable():
+   419→            self.send(key)
+   420→            return
+   421→
+   422→    def set_visible(self, visible: bool) -> None:
+   423→        self.page.on_keyboard_event = self.on_key if visible else None
+   424→        if not visible:
+   425→            self.view = None
+   426→            # Blur the hidden input field when leaving the terminal page
+   427→            # so the mobile keyboard doesn't stay open.
+   428→            try:
+   429→                if hasattr(self, "input") and self.input:
+   430→                    self.input.blur()
+   431→            except Exception:  # noqa: BLE001
+   432→                pass
+   433→        elif self.view:
+   434→            pass
+   435→
+   436→    async def _check_cwd_after_enter(self) -> None:
+   437→        """After Enter is pressed in the terminal, check if the cwd changed.
+   438→        Uses the main SSH connection (not the terminal session) to run 'pwd'
+   439→        silently. If the cwd changed and the file browser side panel is open,
+   440→        update the file browser's path."""
+   441→        import asyncio
+   442→        await asyncio.sleep(0.5)     # wait for the command to execute
+   443→        if not self._pending_cwd_check:
+   444→            return
+   445→        self._pending_cwd_check = False
+   446→        if self.ctx.ssh.status.value != "connected":
+   447→            return
+   448→        try:
+   449→            r = await self.ctx.ssh.run("pwd", timeout=5)
+   450→            new_cwd = r.stdout.strip()
+   451→            if new_cwd and new_cwd != self.last_cwd:
+   452→                self.last_cwd = new_cwd
+   453→                # If the file browser side panel is open, update its path
+   454→                self._sync_file_browser(new_cwd)
+   455→        except Exception:  # noqa: BLE001
+   456→            pass
+   457→
+   458→    def _sync_file_browser(self, path: str) -> None:
+   459→        """If the file browser side panel is open, navigate it to the given path."""
+   460→        # Check if the shell has a files panel open
+   461→        shell = self.ctx.page
+   462→        # The file browser is in the shell's panel or in a dialog.
+   463→        # We check via the files_state — if the panel is open, the shell
+   464→        # will have a FileBrowser instance.
+   465→        # The simplest approach: update files_state.path and call refresh
+   466→        # via the ctx's navigate callback if the panel is open.
+   467→        try:
+   468→            # Check if shell panel is "files"
+   469→            if hasattr(self.ctx, 'refresh_ui') and self.ctx.refresh_ui:
+   470→                # Update the files_state path
+   471→                self.ctx.files_state.path = path
+   472→                # If the files page is the active page or panel, refresh it
+   473→                # The shell's refresh() will rebuild the active page
+   474→                self.ctx.refresh_ui()
+   475→        except Exception:  # noqa: BLE001
+   476→            pass
+   477→
+   478→    def on_resize(self) -> None:
+   479→        if not self.sessions:
+   480→            return
+   481→        cols, rows = self.size()
+   482→        for s in self.sessions:
+   483→            s.resize(cols, rows)
+   484→        if self.view:
+   485→            self.view.attach()
+   486→            self.page.update()
+   487→
+   488→    # ---------------------------------------------------------------- clipboard
+   489→    async def _clipboard(self):
+   490→        if self._clip is None:
+   491→            self._clip = ft.Clipboard()
+   492→            self.page.services.append(self._clip)
+   493→            self.page.update()
+   494→        return self._clip
+   495→
+   496→    async def copy_output(self) -> None:
+   497→        if not self.session:
+   498→            return
+   499→        try:
+   500→            await (await self._clipboard()).set(self.session.screen.text())
+   501→            toast(self.page, "Terminal output copied.")
+   502→        except Exception:  # noqa: BLE001
+   503→            toast(self.page, "Couldn't access the clipboard here.", error=True)
+   504→
+   505→    async def export_output(self) -> None:
+   506→        """save terminal output to a local file via the file picker."""
+   507→        if not self.session:
+   508→            return
+   509→        text = self.session.screen.text()
+   510→        try:
+   511→            from storage.settings import resolve_download_dir
+   512→            dest_dir = resolve_download_dir(self.s)
+   513→            from services.transfers import unique_local_path
+   514→            import time as _t
+   515→            fname = f"terminal_{_t.strftime('%Y%m%d_%H%M%S')}.txt"
+   516→            dest = unique_local_path(dest_dir, fname)
+   517→            dest.write_text(text, encoding="utf-8")
+   518→            toast(self.page, f"Saved to {dest}")
+   519→        except Exception as e:  # noqa: BLE001
+   520→            toast(self.page, f"Couldn't save: {e}", error=True)
+   521→
+   522→    async def copy_text(self, text: str) -> None:
+   523→        try:
+   524→            await (await self._clipboard()).set(text)
+   525→            toast(self.page, "Copied.")
+   526→        except Exception:  # noqa: BLE001
+   527→            toast(self.page, "Couldn't access the clipboard here.", error=True)
+   528→
+   529→    def tail(self, lines: int = 60) -> str:
+   530→        s = self.session
+   531→        return "\n".join(s.screen.text().splitlines()[-lines:]) if s else ""
+   532→
+   533→    def ask_ai_about_output(self) -> None:
+   534→        tail = self.tail(60)
+   535→        if not tail.strip():
+   536→            toast(self.page, "The terminal is empty.")
+   537→            return
+   538→        self.ctx.open_chat("Explain this terminal output and tell me what to do next:\n\n```\n" + tail + "\n```")
+   539→
+   540→    async def paste(self) -> None:
+   541→        try:
+   542→            text = await (await self._clipboard()).get()
+   543→        except Exception:  # noqa: BLE001
+   544→            toast(self.page, "Couldn't read the clipboard here.", error=True)
+   545→            return
+   546→        if text and (s := self.session):
+   547→            text = text.replace("\r\n", "\n").replace("\n", "\r")
+   548→            self.send(f"\x1b[200~{text}\x1b[201~" if s.screen.bracketed else text)
+   549→
+   550→    def clear(self) -> None:
+   551→        if s := self.session:
+   552→            s.screen.scrollback.clear()
+   553→            s.screen.scrolled_total = 0
+   554→            self.send("\x0c")
+   555→            if self.view:
+   556→                self.view.attach()
+   557→                self.page.update()
+   558→
+   559→    def change_font(self, d: int) -> None:
+   560→        self.s.terminal_font_size = max(8, min(22, self.s.terminal_font_size + d))
+   561→        self.ctx.store.save()
+   562→        self.on_resize()
+   563→        if self.view:
+   564→            self.view.attach()
+   565→            self.page.update()
+   566→
+   567→
+   568→class TerminalView:
+   569→    def __init__(self, ctl: TerminalController) -> None:
+   570→        self.ctl, self.page = ctl, ctl.page
+   571→        # Persian translation helper.
+   572→        from services.i18n import translate
+   573→        self._lang = ctl.ctx.store.data.language
+   574→        self._t = lambda s: translate(s, self._lang)  # noqa: E731
+   575→        self._pending = False
+   576→        self._seen = 0
+   577→        self._sigs: list = []
+   578→        self._rows: list[ft.Text] = []
+   579→        self._scroll_ctrls: list[ft.Control] = []
+   580→        self._alt = False
+   581→        # smart auto-scroll. We track whether the user is currently at
+   582→        # the bottom of the output list. If they scrolled up to read older output,
+   583→        # we don't yank them back when new data arrives.
+   584→        self._at_bottom = True
+   585→
+   586→        self.tabs = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=4)
+   587→        self.screen_col = ft.Column(spacing=0)
+   588→        # auto_scroll is OFF now; we scroll manually in render() only when _at_bottom.
+   589→        self.out = ft.ListView(expand=True, spacing=0, auto_scroll=False,
+   590→                               on_scroll=self._on_scroll)
+   591→        # wrap the output ListView in a Container with mouse
+   592→        # handlers so we can capture clicks and wheel-scrolles when the remote
+   593→        # app (vim/less/tmux) has enabled mouse reporting.
+   594→        self.output_container = ft.Container(
+   595→            content=self.out, bgcolor=BG, expand=True, padding=6, border_radius=8,
+   596→            on_tap_down=self._on_tap_down,
+   597→            on_hover=self._on_hover,
+   598→            on_click=self._on_output_tap,
+   599→        )
+   600→        self.title = ft.Text("", size=11, opacity=0.7, no_wrap=True)
+   601→        self.ctrl_btn = ft.TextButton("Ctrl", height=44, on_click=lambda _: ctl.toggle_ctrl())
+   602→        self.input = self._make_input()
+   603→        # search-in-scrollback overlay. Hidden by default;
+   604→        # the Find toolbar button toggles it.
+   605→        self._find_bar = self._make_find_bar()
+   606→        self._find_matches: list = []          # list of term_search.Match
+   607→        self._find_current: int | None = None   # index into _find_matches
+   608→        self.control = ft.Column([
+   609→            ft.Container(self.tabs, padding=ft.Padding.symmetric(horizontal=4)),
+   610→            self._find_bar,
+   611→            self.output_container,
+   612→            self.title, self._keys(), self.input], expand=True, spacing=4)
+   613→        self.attach()
+   614→
+   615→    # ---------------------------------------------------------------- scroll tracking
+   616→    def _on_scroll(self, e) -> None:
+   617→        """Track whether the user is at the bottom of the output list.
+   618→
+   619→        Flet fires on_scroll with `event_name` in {'scroll', 'end'}.
+   620→        We use `p` (scroll offset as a fraction of the total) and a small tolerance
+   621→        to decide. When the user scrolls back to the bottom, we resume auto-scrolling.
+   622→        """
+   623→        try:
+   624→            offset = float(getattr(e, "offset", 0) or 0)
+   625→            max_extent = float(getattr(e, "max_scroll_extent", 0) or 0)
+   626→        except (TypeError, ValueError):
+   627→            return
+   628→        if max_extent <= 0:
+   629→            # No scrollable content (everything fits in the viewport).
+   630→            self._at_bottom = True
+   631→            return
+   632→        # The exact pixel value where "at bottom" begins. We tolerate a few px
+   633→        # so the user doesn't have to be pixel-perfect.
+   634→        threshold = max(0.0, max_extent - SCROLL_BOTTOM_TOLERANCE_PX)
+   635→        self._at_bottom = offset >= threshold
+   636→
+   637→    def _maybe_scroll_to_bottom(self) -> None:
+   638→        """Called from render() after new output is added.
+   639→
+   640→        respects the `terminal_auto_scroll` setting.
+   641→        - When ON (default): always scrolls to the bottom on new output.
+   642→        - When OFF: only scrolls when the user was already at the bottom
+   643→          (the old "smart auto-scroll" behavior).
+   644→        """
+   645→        auto_scroll_setting = getattr(self.ctl.s, "terminal_auto_scroll", True)
+   646→        if auto_scroll_setting:
+   647→            # Always scroll to bottom — the user explicitly wants to follow output.
+   648→            self._at_bottom = True     # keep the tracker in sync
+   649→        elif not self._at_bottom:
+   650→            # Smart mode: don't scroll if the user is reading older output.
+   651→            return
+   652→        # Flet's ListView doesn't expose scroll_to in 1.0 yet (auto_scroll=True is the
+   653→        # only built-in way), so we toggle auto_scroll off→on briefly to force a jump
+   654→        # to the bottom. Cheap and works on every Flet version.
+   655→        try:
+   656→            self.out.auto_scroll = True
+   657→            self.page.update()
+   658→            self.out.auto_scroll = False
+   659→        except Exception:  # noqa: BLE001
+   660→            pass
+   661→
+   662→    # ---------------------------------------------------------------- mouse
+   663→    def _pixel_to_cell(self, local_pos) -> tuple[int, int]:
+   664→        """Convert a pixel position (from a Flet TapEvent/HoverEvent) to a
+   665→        1-based terminal cell coordinate (col, row)."""
+   666→        if local_pos is None:
+   667→            return (1, 1)
+   668→        # The output Container has 6px padding around the ListView.
+   669→        px = float(getattr(local_pos, "x", 0) or 0) - 6
+   670→        py = float(getattr(local_pos, "y", 0) or 0) - 6
+   671→        fs = self.ctl.s.terminal_font_size
+   672→        # Cell width ≈ 0.6 × font size (matches TerminalController.size()).
+   673→        col = int(px / (fs * 0.6)) + 1
+   674→        row = int(py / (fs * 1.3)) + 1
+   675→        return (max(1, col), max(1, row))
+   676→
+   677→    def _on_tap_down(self, e) -> None:
+   678→        """a tap (click) on the terminal output. If the remote
+   679→        app has enabled mouse reporting, send the SGR mouse sequence."""
+   680→        s = self.ctl.session
+   681→        if s is None or not s.screen.mouse_reporting:
+   682→            self._focus_input()     # no mouse reporting → focus the input for mobile keyboard
+   683→            return
+   684→        col, row = self._pixel_to_cell(getattr(e, "local_position", None))
+   685→        seq = mouse_svc.encode_click(mouse_svc.BUTTON_LEFT, col, row)
+   686→        s.write(seq)
+   687→        if s.screen.mouse_any:
+   688→            rel_seq = mouse_svc.encode_click(mouse_svc.BUTTON_LEFT, col, row, release=True)
+   689→            s.write(rel_seq)
+   690→
+   691→    def _on_output_tap(self, e) -> None:
+   692→        """tapping the terminal area focuses the hidden input field,
+   693→        which opens the mobile soft keyboard. On desktop this is a no-op
+   694→        (keyboard events are captured via page.on_keyboard_event)."""
+   695→        self._focus_input()
+   696→
+   697→    def _focus_input(self) -> None:
+   698→        """Focus the hidden TextField to open the mobile soft keyboard."""
+   699→        try:
+   700→            self.page.run_task(self.input.focus)
+   701→        except Exception:  # noqa: BLE001
+   702→            pass
+   703→
+   704→    def _on_hover(self, e) -> None:
+   705→        """mouse motion. Only sent when mode 1003 (any-event)
+   706→        is on — vim uses this for mouse-aware cursor positioning."""
+   707→        s = self.ctl.session
+   708→        if s is None or not s.screen.mouse_reporting or not s.screen.mouse_any:
+   709→            return
+   710→        col, row = self._pixel_to_cell(getattr(e, "local_position", None))
+   711→        # Motion events use button code 35 (button 3 + release bit 32) in legacy
+   712→        # encoding, but SGR uses the actual button. For hover-without-button,
+   713→        # we send button 3 (right) which most apps treat as "no button".
+   714→        seq = mouse_svc.encode_click(mouse_svc.BUTTON_RIGHT, col, row)
+   715→        s.write(seq)
+   716→
+   717→    # ---------------------------------------------------------------- find-in-output
+   718→    def _make_find_bar(self) -> ft.Control:
+   719→        """A collapsible search bar above the terminal output. Hidden by default."""
+   720→        self._find_field = ft.TextField(
+   721→            hint_text="Find in output…", dense=True, expand=True, border_radius=8,
+   722→            on_change=lambda _: self._run_find(),
+   723→            on_submit=lambda _: self._find_next(),
+   724→            autofocus=True)
+   725→        self._find_status = ft.Text("", size=11, opacity=0.7, no_wrap=True)
+   726→        self._find_case = ft.IconButton(ft.Icons.TEXT_FIELDS, tooltip="Match case", width=36, height=36,
+   727→                                         selected=False, on_click=self._toggle_case)
+   728→        self._find_regex = ft.IconButton(ft.Icons.CODE, tooltip="Regex", width=36, height=36,
+   729→                                          selected=False, on_click=self._toggle_regex)
+   730→        bar = ft.Container(
+   731→            visible=False, padding=ft.Padding.symmetric(horizontal=4, vertical=2),
+   732→            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH, border_radius=8,
+   733→            content=ft.Row([
+   734→                ft.Icon(ft.Icons.SEARCH, size=18, opacity=0.7),
+   735→                self._find_field,
+   736→                self._find_case,
+   737→                self._find_regex,
+   738→                ft.IconButton(ft.Icons.ARROW_UPWARD, tooltip="Previous", width=36, height=36,
+   739→                              on_click=lambda _: self._find_next(forward=False)),
+   740→                ft.IconButton(ft.Icons.ARROW_DOWNWARD, tooltip="Next", width=36, height=36,
+   741→                              on_click=lambda _: self._find_next(forward=True)),
+   742→                self._find_status,
+   743→                ft.IconButton(ft.Icons.CLOSE, tooltip="Close find", width=36, height=36,
+   744→                              on_click=lambda _: self._toggle_find(visible=False)),
+   745→            ], spacing=2, scroll=ft.ScrollMode.AUTO))
+   746→        return bar
+   747→
+   748→    def _toggle_find(self, visible: bool | None = None) -> None:
+   749→        """Show or hide the find bar. When showing, focus the field."""
+   750→        if visible is None:
+   751→            visible = not self._find_bar.visible
+   752→        self._find_bar.visible = visible
+   753→        if visible:
+   754→            # Reset the search when opening.
+   755→            self._find_matches = []
+   756→            self._find_current = None
+   757→            self._find_status.value = ""
+   758→            self.page.run_task(self._focus_find)
+   759→        else:
+   760→            # Clear highlights when closing.
+   761→            self._find_matches = []
+   762→            self._find_current = None
+   763→            self.render()
+   764→        self.page.update()
+   765→
+   766→    async def _focus_find(self) -> None:
+   767→        try:
+   768→            await self._find_field.focus()
+   769→        except Exception:  # noqa: BLE001
+   770→            pass
+   771→
+   772→    def _toggle_case(self, e) -> None:
+   773→        e.control.selected = not e.control.selected
+   774→        self._run_find()
+   775→
+   776→    def _toggle_regex(self, e) -> None:
+   777→        e.control.selected = not e.control.selected
+   778→        self._run_find()
+   779→
+   780→    def _run_find(self) -> None:
+   781→        """Run the search and update matches + status. Called on every keystroke."""
+   782→        query = self._find_field.value or ""
+   783→        if not query:
+   784→            self._find_matches = []
+   785→            self._find_current = None
+   786→            self._find_status.value = ""
+   787→            self.render()
+   788→            return
+   789→        case = self._find_case.selected
+   790→        regex = self._find_regex.selected
+   791→        s = self.ctl.session
+   792→        if s is None:
+   793→            return
+   794→        scr = s.screen
+   795→        # Search through scrollback + grid. We need the combined row list.
+   796→        # scrollback is a deque; grid is a list. Both are lists of cells.
+   797→        all_rows = list(scr.scrollback) + scr.grid
+   798→        try:
+   799→            self._find_matches = term_search.search(all_rows, query,
+   800→                                                      case_sensitive=case, regex=regex)
+   801→        except Exception:  # noqa: BLE001
+   802→            self._find_matches = []
+   803→        # Jump to the first match.
+   804→        self._find_current = term_search.next_match(self._find_matches, None, forward=True) \
+   805→            if self._find_matches else None
+   806→        self._find_status.value = term_search.summary(self._find_matches, self._find_current)
+   807→        self.render()
+   808→
+   809→    def _find_next(self, forward: bool = True) -> None:
+   810→        """Jump to the next/prev match. Wraps around."""
+   811→        if not self._find_matches:
+   812→            return
+   813→        self._find_current = term_search.next_match(self._find_matches,
+   814→                                                      self._find_current, forward=forward)
+   815→        self._find_status.value = term_search.summary(self._find_matches, self._find_current)
+   816→        self.render()
+   817→
+   818→    # ---------------------------------------------------------------- build
+   819→    def _make_input(self) -> ft.TextField:
+   820→        """on desktop the TextField is hidden (keyboard
+   821→        input goes through page.on_keyboard_event directly). On mobile it's visible
+   822→        as a thin bar so the user can tap it to open the soft keyboard."""
+   823→        if _is_mobile():
+   824→            # Mobile: keep a visible thin input bar so tapping it opens the keyboard.
+   825→            kw = dict(value=SENTINEL, hint_text="Tap to type…", dense=True,
+   826→                      on_change=self._on_input, on_submit=self._on_submit,
+   827→                      border_radius=8, height=44, opacity=0.6)
+   828→        else:
+   829→            # Desktop: hidden — keyboard events come through on_key directly.
+   830→            kw = dict(value=SENTINEL, hint_text="", dense=True,
+   831→                      on_change=self._on_input, on_submit=self._on_submit,
+   832→                      border_radius=8, height=1, opacity=0,
+   833→                      border=ft.InputBorder.NONE, filled=False)
+   834→        try:
+   835→            return ft.TextField(autocorrect=False, enable_suggestions=False, **kw)
+   836→        except TypeError:
+   837→            return ft.TextField(**kw)
+   838→
+   839→    def _keys(self) -> ft.Control:
+   840→        ctl = self.ctl
+   841→
+   842→        def k(label: str, fn) -> ft.Control:
+   843→            return ft.TextButton(label, height=44, on_click=lambda _: fn())
+   844→
+   845→        def t(label: str, data: str) -> ft.Control:
+   846→            return k(label, lambda: ctl.send(data))
+   847→
+   848→        row1 = [k("Esc", lambda: ctl.send_key("esc")), k("Tab", lambda: ctl.send_key("tab")), self.ctrl_btn,
+   849→                k("↑", lambda: ctl.send_key("up")), k("↓", lambda: ctl.send_key("down")),
+   850→                k("←", lambda: ctl.send_key("left")), k("→", lambda: ctl.send_key("right")),
+   851→                k("Home", lambda: ctl.send_key("home")), k("End", lambda: ctl.send_key("end")),
+   852→                k("PgUp", lambda: ctl.send_key("pgup")), k("PgDn", lambda: ctl.send_key("pgdn")),
+   853→                t("^C", "\x03"), t("^D", "\x04"), t("^Z", "\x1a")]
+   854→        row2 = [t("|", "|"), t("/", "/"), t("~", "~"), t("-", "-"), t("_", "_"), t(".", "."),
+   855→                t("\\", "\\"), t("*", "*"), t("&", "&"), t(">", ">"), t("$", "$"),
+   856→                ft.IconButton(ft.Icons.CONTENT_PASTE, tooltip=self._t("Paste"), width=44, height=44,
+   857→                              on_click=lambda _: self.page.run_task(ctl.paste)),
+   858→                ft.IconButton(ft.Icons.COPY, tooltip=self._t("Copy output"), width=44, height=44,
+   859→                              on_click=lambda _: self._open_copy_dialog()),
+   860→                ft.IconButton(ft.Icons.HISTORY, tooltip=self._t("Command history"), width=44, height=44,
+   861→                              on_click=lambda _: ctl.show_history_dialog()),
+   862→                ft.IconButton(ft.Icons.SMART_TOY, tooltip=self._t("Ask AI about this output"), width=44, height=44,
+   863→                              on_click=lambda _: ctl.ask_ai_about_output()),
+   864→                ft.IconButton(ft.Icons.HUB, tooltip=self._t("Persistent sessions (tmux)"), width=44, height=44,
+   865→                              on_click=lambda _: self.page.run_task(ctl.open_sessions_dialog)),
+   866→                ft.IconButton(ft.Icons.SEARCH, tooltip=self._t("Find in output"), width=44, height=44,
+   867→                              on_click=lambda _: self._toggle_find()),
+   868→                ft.IconButton(ft.Icons.CLEAR_ALL, tooltip=self._t("Clear"), width=44, height=44,
+   869→                              on_click=lambda _: ctl.clear()),
+   870→                ft.IconButton(ft.Icons.TEXT_DECREASE, tooltip=self._t("Smaller"), width=44, height=44,
+   871→                              on_click=lambda _: ctl.change_font(-1)),
+   872→                ft.IconButton(ft.Icons.TEXT_INCREASE, tooltip=self._t("Larger"), width=44, height=44,
+   873→                              on_click=lambda _: ctl.change_font(+1))]
+   874→        # function key row (F1-F12) for mobile + desktop without hardware keyboard.
+   875→        row3 = [k(f"F{i}", lambda i=i: ctl.send_key(f"f{i}")) for i in range(1, 13)]
+   876→        return ft.Column([
+   877→            ft.Row(row1, scroll=ft.ScrollMode.AUTO, spacing=0),
+   878→            ft.Row(row2, scroll=ft.ScrollMode.AUTO, spacing=0),
+   879→            ft.Row(row3, scroll=ft.ScrollMode.AUTO, spacing=0),
+   880→        ], spacing=0)
+   881→
+   882→    # ---------------------------------------------------------------- persistent sessions
+   883→    def show_sessions_dialog(self) -> None:
+   884→        """Render the tmux sessions dialog (list / create / attach / kill)."""
+   885→        ctl = self.ctl
+   886→        sessions = list(ctl.tmux_sessions)
+   887→        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+   888→        if not sessions:
+   889→            col.controls.append(ft.Text("No persistent sessions on this server yet.",
+   890→                                         size=13, opacity=0.7))
+   891→        for s in sessions:
+   892→            attached = " (attached)" if s.attached else ""
+   893→            col.controls.append(ft.Row([
+   894→                ft.Icon(ft.Icons.TERMINAL, size=20),
+   895→                ft.Column([
+   896→                    ft.Text(f"{s.name}{attached}", weight=ft.FontWeight.W_600, no_wrap=True),
+   897→                    ft.Text(f"{s.windows} window(s) · {s.created}", size=11, opacity=0.7, no_wrap=True),
+   898→                ], spacing=2, expand=True),
+   899→                ft.IconButton(ft.Icons.PLAY_ARROW, tooltip="Attach in new tab", width=44, height=44,
+   900→                              on_click=lambda _, n=s.name: self.page.run_task(ctl.new_session, n)),
+   901→                ft.IconButton(ft.Icons.DELETE, tooltip="Kill session", width=44, height=44,
+   902→                              on_click=lambda _, n=s.name: self.page.run_task(ctl.kill_tmux_session, n)),
+   903→            ], spacing=4))
+   904→        name_field = ft.TextField(hint_text="Session name (letters, digits, _, -)",
+   905→                                   dense=True, expand=True, border_radius=8)
+   906→
+   907→        def create_new(_=None) -> None:
+   908→            n = (name_field.value or "").strip()
+   909→            if not n:
+   910→                toast(self.page, "Pick a session name first.", error=True)
+   911→                return
+   912→            self.page.pop_dialog()
+   913→            self.page.run_task(ctl.new_session, n)
+   914→
+   915→        name_field.on_submit = create_new
+   916→        col.controls.append(ft.Divider(height=1))
+   917→        col.controls.append(ft.Text("Start a new persistent session:", size=12, opacity=0.7))
+   918→        col.controls.append(ft.Row([name_field,
+   919→                                    ft.IconButton(ft.Icons.ADD, tooltip="Create + attach", width=44, height=44,
+   920→                                                  on_click=create_new)], spacing=4))
+   921→        col.controls.append(ft.Text("Tip: detach inside the session with Ctrl-B then D; "
+   922→                                     "the session keeps running on the server.", size=11, opacity=0.6))
+   923→        dlg = ft.AlertDialog(
+   924→            scrollable=True,
+   925→            title=ft.Text("Persistent sessions (tmux)"), modal=True,
+   926→            content=ft.Container(width=420, height=min(400, (page.height or 600) - 200), content=col),
+   927→            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
+   928→        self.page.show_dialog(dlg)
+   929→
+   930→    def refresh_sessions_dialog(self) -> None:
+   931→        """Rebuild the dialog after a session is killed or attached."""
+   932→        # Close the current dialog (if any) and reopen with fresh data.
+   933→        try:
+   934→            self.page.pop_dialog()
+   935→        except Exception:  # noqa: BLE001
+   936→            pass
+   937→        self.show_sessions_dialog()
+   938→
+   939→    def refresh_ctrl(self) -> None:
+   940→        self.ctrl_btn.content = "Ctrl ●" if self.ctl.ctrl_armed else "Ctrl"
+   941→
+   942→    # ---------------------------------------------------------------- input handling
+   943→    def _reset_input(self) -> None:
+   944→        self.input.value = SENTINEL
+   945→
+   946→    def _on_input(self, e) -> None:
+   947→        """only process input from the sentinel TextField on mobile.
+   948→        On desktop, on_keyboard_event handles everything — the TextField
+   949→        would double-send characters if we processed it here too."""
+   950→        if not _is_mobile():
+   951→            return     # desktop: keyboard events go through on_key, not the TextField
+   952→        v = e.control.value or ""
+   953→        if v == SENTINEL:
+   954→            return
+   955→        if SENTINEL not in v:                          # the sentinel was deleted → Backspace
+   956→            self.ctl.send_key("backspace")
+   957→        else:
+   958→            text = v.replace(SENTINEL, "").replace("\n", "\r")
+   959→            if text:
+   960→                self.ctl.send_text(text)
+   961→        self._reset_input()
+   962→        # Skip page.update() — the sentinel field is invisible and doesn't
+   963→        # need a visual refresh. This reduces input lag significantly.
+   964→
+   965→    def _on_submit(self, e) -> None:
+   966→        if not _is_mobile():
+   967→            return     # desktop: Enter handled by on_key
+   968→        self.ctl.send_key("enter")
+   969→        self._reset_input()
+   970→
+   971→    async def _refocus(self) -> None:
+   972→        try:
+   973→            await self.input.focus()
+   974→        except Exception:  # noqa: BLE001
+   975→            pass
+   976→
+   977→    # ---------------------------------------------------------------- rendering
+   978→    def attach(self) -> None:
+   979→        """(Re)bind to the active session: rebuild tabs, scrollback and screen rows."""
+   980→        ctl = self.ctl
+   981→        chips = []
+   982→        for i, s in enumerate(ctl.sessions):
+   983→            sel = i == ctl.active
+   984→            chips.append(ft.Container(
+   985→                height=40, padding=ft.Padding.only(left=10, right=2), border_radius=theme.RADIUS, ink=True,
+   986→                bgcolor=ft.Colors.PRIMARY_CONTAINER if sel else ft.Colors.SURFACE_CONTAINER_HIGH,
+   987→                on_click=lambda _, i=i: ctl.select(i),
+   988→                content=ft.Row([ft.Text(s.name + ("" if s.alive else " ✕"), size=13, no_wrap=True),
+   989→                                ft.IconButton(ft.Icons.CLOSE, icon_size=16, width=36, height=36,
+   990→                                              on_click=lambda _, i=i: ctl.close_session(i))], spacing=2)))
+   991→        chips.append(ft.IconButton(ft.Icons.ADD, tooltip="New terminal", width=44, height=44,
+   992→                                   on_click=lambda _: self.page.run_task(ctl.new_session)))
+   993→        self.tabs.controls = chips
+   994→
+   995→        s = ctl.session
+   996→        self._sigs, self._scroll_ctrls = [], []
+   997→        if s is None:
+   998→            msg = ("Not connected. Connect to a server to open a terminal."
+   999→                   if ctl.ctx.ssh.status.value != "connected" else "Starting shell…")
+  1000→            self.out.controls = [ft.Text(msg, color=FG, opacity=0.7)]
+  1001→            return
+  1002→        scr = s.screen
+  1003→        fs = ctl.s.terminal_font_size
+  1004→        self._rows = [ft.Text(spans=[ft.TextSpan(" ")], size=fs, font_family="monospace", color=FG,
+  1005→                              no_wrap=True) for _ in range(scr.rows)]
+  1006→        self._sigs = [None] * scr.rows
+  1007→        self.screen_col.controls = self._rows
+  1008→        self._alt = scr.alt_active
+  1009→        rows = list(scr.scrollback)[-MAX_SCROLLBACK_CONTROLS:]
+  1010→        self._scroll_ctrls = [self._scroll_text(r) for r in rows]
+  1011→        self._seen = scr.scrolled_total
+  1012→        self._layout()
+  1013→        self.render(update=False)
+  1014→
+  1015→    def _open_copy_dialog(self) -> None:
+  1016→        """Copy terminal output: either all of it, or a selected line range."""
+  1017→        s = self.ctl.session
+  1018→        if s is None:
+  1019→            return
+  1020→        all_text = s.screen.text()
+  1021→        lines = all_text.splitlines()
+  1022→        total = len(lines)
+  1023→
+  1024→        col = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True, tight=True)
+  1025→        col.controls.append(ft.Text(f"{total} line(s) in the terminal output.", size=12, opacity=0.7))
+  1026→
+  1027→        # Option 1: Copy all
+  1028→        async def copy_all(_=None) -> None:
+  1029→            self.page.pop_dialog()
+  1030→            await self.ctl.copy_text(all_text)
+  1031→
+  1032→        col.controls.append(ft.FilledButton("Copy all output", icon=ft.Icons.CONTENT_COPY,
+  1033→                                             on_click=lambda _: self.page.run_task(copy_all)))
+  1034→        # export to file
+  1035→        async def export_file(_=None) -> None:
+  1036→            self.page.pop_dialog()
+  1037→            await self.ctl.export_output()
+  1038→        col.controls.append(ft.FilledTonalButton("Save to file", icon=ft.Icons.SAVE,
+  1039→                                                  on_click=lambda _: self.page.run_task(export_file)))
+  1040→
+  1041→        # Option 2: Copy a range (from line X to line Y)
+  1042→        if total > 1:
+  1043→            col.controls.append(ft.Divider(height=1))
+  1044→            col.controls.append(ft.Text("Or copy a range:", size=12, weight=ft.FontWeight.W_600))
+  1045→            from_field = ft.TextField(label="From line", value="1", width=100,
+  1046→                                       keyboard_type=ft.KeyboardType.NUMBER, dense=True)
+  1047→            to_field = ft.TextField(label="To line", value=str(total), width=100,
+  1048→                                     keyboard_type=ft.KeyboardType.NUMBER, dense=True)
+  1049→            preview = ft.Text("", size=11, font_family="monospace", no_wrap=False, opacity=0.7)
+  1050→
+  1051→            def update_preview(_=None) -> None:
+  1052→                try:
+  1053→                    lo = max(1, int(from_field.value or "1"))
+  1054→                    hi = min(total, int(to_field.value or str(total)))
+  1055→                    if lo > hi:
+  1056→                        lo, hi = hi, lo
+  1057→                    snippet = "\n".join(lines[lo-1:hi])
+  1058→                    preview.value = snippet[:300] + ("…" if len(snippet) > 300 else "")
+  1059→                except (ValueError, TypeError):
+  1060→                    preview.value = "Enter valid line numbers."
+  1061→                self.page.update()
+  1062→
+  1063→            from_field.on_change = update_preview
+  1064→            to_field.on_change = update_preview
+  1065→
+  1066→            async def copy_range(_=None) -> None:
+  1067→                try:
+  1068→                    lo = max(1, int(from_field.value or "1"))
+  1069→                    hi = min(total, int(to_field.value or str(total)))
+  1070→                    if lo > hi:
+  1071→                        lo, hi = hi, lo
+  1072→                    snippet = "\n".join(lines[lo-1:hi])
+  1073→                except (ValueError, TypeError):
+  1074→                    toast(self.page, "Enter valid line numbers.", error=True)
+  1075→                    return
+  1076→                self.page.pop_dialog()
+  1077→                await self.ctl.copy_text(snippet)
+  1078→
+  1079→            col.controls.append(ft.Row([from_field, ft.Text("–"), to_field], spacing=8))
+  1080→            col.controls.append(preview)
+  1081→            col.controls.append(ft.FilledTonalButton("Copy range", icon=ft.Icons.CONTENT_COPY,
+  1082→                                                      on_click=lambda _: self.page.run_task(copy_range)))
+  1083→
+  1084→        # Option 3: Show full output in a selectable text (for manual selection)
+  1085→        col.controls.append(ft.Divider(height=1))
+  1086→        col.controls.append(ft.Text("Or select manually below:", size=12, weight=ft.FontWeight.W_600))
+  1087→        selectable = ft.Text(all_text[:5000] + ("…" if len(all_text) > 5000 else ""),
+  1088→                               font_family="monospace", size=10, selectable=True, no_wrap=False)
+  1089→        col.controls.append(ft.Container(
+  1090→            content=selectable, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+  1091→            padding=8, border_radius=8, height=200))
+  1092→
+  1093→        dlg = ft.AlertDialog(
+  1094→            scrollable=True,
+  1095→            title=ft.Text("Copy terminal output"), modal=True,
+  1096→            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(450, (page.height or 600) - 200), content=col),
+  1097→            actions=[ft.TextButton("Close", on_click=lambda _: self.page.pop_dialog())])
+  1098→        self.page.show_dialog(dlg)
+  1099→        # Initial preview update
+  1100→        if total > 1:
+  1101→            update_preview()
+  1102→
+  1103→    def _scroll_text(self, row: list) -> ft.Control:
+  1104→        text = ft.Text(spans=[_span(t, st) for t, st in Screen.spans_of_row(row)],
+  1105→                       size=self.ctl.s.terminal_font_size, font_family="monospace", color=FG, no_wrap=True)
+  1106→        # long-press on any scrollback row opens a context menu with
+  1107→        # "Send to AI" (sends this row + a few surrounding lines to the chat).
+  1108→        # on_long_press is supported on ft.Container in Flet 1.0+.
+  1109→        row_text = "".join(ch for ch, _ in row).rstrip()
+  1110→        return ft.Container(
+  1111→            content=text, on_long_press=lambda _, t=row_text: self._on_row_long_press(t),
+  1112→            ink=False)
+  1113→
+  1114→    def _on_row_long_press(self, row_text: str) -> None:
+  1115→        """long-press → 'Send to AI' context menu."""
+  1116→        if not row_text:
+  1117→            return
+  1118→        # Build a small context: the pressed row + the 5 lines around it (3 before, 1 after).
+  1119→        s = self.ctl.session
+  1120→        if s is None:
+  1121→            return
+  1122→        all_lines = s.screen.text().splitlines()
+  1123→        try:
+  1124→            idx = all_lines.index(row_text) if row_text in all_lines else -1
+  1125→        except ValueError:
+  1126→            idx = -1
+  1127→        if idx >= 0:
+  1128→            lo, hi = max(0, idx - 3), min(len(all_lines), idx + 2)
+  1129→            ctx_lines = all_lines[lo:hi]
+  1130→            # Mark the pressed line so the AI knows which one the user cares about.
+  1131→            marked = ["▶ " + ln if ln == row_text else ln for ln in ctx_lines]
+  1132→            payload = "\n".join(marked)
+  1133→        else:
+  1134→            payload = "▶ " + row_text
+  1135→        prompt = ("The user long-pressed this line in the terminal and wants you to explain it "
+  1136→                  "and suggest what to do next:\n\n```\n" + payload + "\n```")
+  1137→
+  1138→        def _send(_) -> None:
+  1139→            self.page.pop_dialog()
+  1140→            self.ctl.ctx.open_chat(prompt)
+  1141→
+  1142→        def _copy(_) -> None:
+  1143→            self.page.pop_dialog()
+  1144→            self.page.run_task(self.ctl.copy_text, row_text)
+  1145→
+  1146→        dlg = ft.AlertDialog(
+  1147→            scrollable=True,
+  1148→            title=ft.Text("Send to AI?", modal=True),
+  1149→            content=ft.Container(width=min(400, (self.page.width or 400) - 32), content=ft.Column([
+  1150→                ft.Text("Line you pressed:", size=11, opacity=0.7),
+  1151→                ft.Text(row_text[:200], selectable=True, no_wrap=False, font_family="monospace", size=12),
+  1152→            ], tight=True)),
+  1153→            actions=[
+  1154→                ft.TextButton("Copy line", on_click=_copy),
+  1155→                ft.TextButton("Send to AI", on_click=_send),
+  1156→                ft.TextButton("Cancel", on_click=lambda _: self.page.pop_dialog()),
+  1157→            ])
+  1158→        self.page.show_dialog(dlg)
+  1159→
+  1160→    def _layout(self) -> None:
+  1161→        self.out.controls = ([self.screen_col] if self._alt
+  1162→                             else [*self._scroll_ctrls, self.screen_col])
+  1163→
+  1164→    def request_render(self) -> None:
+  1165→        if self._pending:
+  1166→            return
+  1167→        self._pending = True
+  1168→        self.page.run_task(self._render_later)
+  1169→
+  1170→    async def _render_later(self) -> None:
+  1171→        await asyncio.sleep(0.06)
+  1172→        self._pending = False
+  1173→        if self.ctl.view is self:
+  1174→            self.render()
+  1175→
+  1176→    def render(self, update: bool = True) -> None:
+  1177→        s = self.ctl.session
+  1178→        if s is None:
+  1179→            return
+  1180→        scr = s.screen
+  1181→        if len(self._rows) != scr.rows:
+  1182→            self.attach()
+  1183→            if update:
+  1184→                self.page.update()
+  1185→            return
+  1186→        relayout = scr.alt_active != self._alt
+  1187→        self._alt = scr.alt_active
+  1188→        new = scr.scrolled_total - self._seen
+  1189→        if new > 0:
+  1190→            rows = list(scr.scrollback)
+  1191→            fresh = rows[-min(new, len(rows)):]
+  1192→            self._scroll_ctrls += [self._scroll_text(r) for r in fresh]
+  1193→            del self._scroll_ctrls[:-MAX_SCROLLBACK_CONTROLS]
+  1194→            self._seen = scr.scrolled_total
+  1195→            relayout = True
+  1196→        if relayout:
+  1197→            self._layout()
+  1198→        for y in range(scr.rows):
+  1199→            cur = scr.cx if (scr.cursor_visible and y == scr.cy and s.alive) else None
+  1200→            spans = scr.row_spans(y, cur)
+  1201→            sig = tuple(spans)
+  1202→            if sig != self._sigs[y]:
+  1203→                self._sigs[y] = sig
+  1204→                self._rows[y].spans = [_span(t, st) for t, st in spans]
+  1205→        self.title.value = (scr.title or "") + ("" if s.alive else "   — session closed, tap + for a new one")
+  1206→        if update:
+  1207→            self.page.update()
+  1208→            # only follow new output if the user was already at the bottom.
+  1209→            # _maybe_scroll_to_bottom is a no-op when _at_bottom is False.
+  1210→            if new > 0 or relayout:
+  1211→                self._maybe_scroll_to_bottom()
+  1212→

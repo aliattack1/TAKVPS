@@ -238,9 +238,9 @@ class FleetView:
         col.controls.append(ft.Text(_t("Run a command across every saved server in parallel."),
                                      size=12, opacity=0.7))
         # Free-form command path
-        cmd_field = ft.TextField(hint_text="uptime", label=_t("Command (one line)"),
+        cmd_field = ft.TextField(hint_text=_t("uptime"), label=_t("Command (one line)"),
                                   dense=True, expand=True, border_radius=8)
-        sudo_sw = ft.Switch(label="sudo", value=False)
+        sudo_sw = ft.Switch(label=_t("sudo"), value=False)
         col.controls.append(ft.Text(_t("One-off command"), size=13, weight=ft.FontWeight.W_600))
         col.controls.append(ft.Row([cmd_field, ft.Container(sudo_sw, padding=ft.Padding.only(top=8))], spacing=8))
 
@@ -419,7 +419,7 @@ class FleetView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Row([ft.Text(_t("Fleet run"), expand=True, weight=ft.FontWeight.W_600),
-                          ft.Text("sudo" if sudo else "", size=11, opacity=0.7)]),
+                          ft.Text(_t("sudo") if sudo else "", size=11, opacity=0.7)]),
             modal=True,
             content=ft.Container(width=480, height=min(420, (page.height or 600) - 200), content=ft.Column([
                 ft.Text(f"$ {command[:120]}", font_family="monospace", size=11, opacity=0.7,

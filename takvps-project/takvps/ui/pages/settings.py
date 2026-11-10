@@ -130,18 +130,18 @@ def settings_page(ctx: AppContext) -> ft.Control:
                 again = await ctx.ask_text("Protect credentials", "Repeat passphrase",
                                            password=True, ok="Enable") if pw else None
                 if not pw or len(pw) < 8 or pw != again:
-                    toast(page, "Passphrase too short or did not match.", error=True)
+                    toast(page, _t("Passphrase too short or did not match."), error=True)
                     sw.value = False
                 else:
                     if not await ctx.ensure_unlocked():
                         sw.value = False
                     else:
                         await asyncio.to_thread(ctx.vault.enable_passphrase, pw)
-                        toast(page, "Passphrase protection enabled. You'll be asked for it when needed.")
+                        toast(page, _t("Passphrase protection enabled. You'll be asked for it when needed."))
             else:
                 if await ctx.ensure_unlocked():
                     ctx.vault.disable_passphrase()
-                    toast(page, "Passphrase protection disabled.")
+                    toast(page, _t("Passphrase protection disabled."))
                 else:
                     sw.value = True
         except VaultError as ex:
@@ -161,12 +161,12 @@ def settings_page(ctx: AppContext) -> ft.Control:
                     toast(page, err or "Cancelled.", error=True)
                 sw.value = False
             else:
-                toast(page, "App lock enabled.")
+                toast(page, _t("App lock enabled."))
         else:
             cur = await ctx.ask_text("Turn off app lock", "Current PIN", password=True, ok="Turn off")
             if cur is None or not ctx.applock.disable(cur):
                 if cur is not None:
-                    toast(page, "Wrong PIN, or too many attempts. Try again shortly.", error=True)
+                    toast(page, _t("Wrong PIN, or too many attempts. Try again shortly."), error=True)
                 sw.value = True
         page.update()
 
@@ -185,7 +185,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
 
     return ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
         h("Appearance"),
-        ft.Dropdown(label="Language / زبان", value=s.language,
+        ft.Dropdown(label=_t("Language / زبان"), value=s.language,
                     on_select=lambda e: (setattr(s, "language", e.control.value), apply_and_save()),
                     options=[ft.DropdownOption(key="en", text="English"),
                              ft.DropdownOption(key="fa", text="فارسی (Persian)")]),
@@ -287,7 +287,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton(_t("App page"), icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v1.4.2 · {_t('Client-only SSH/VPS manager')}",
+        ft.Text(f"TAKVPS v1.4.3 · {_t('Client-only SSH/VPS manager')}",
                 size=11, opacity=0.5),
     ])
 
@@ -451,23 +451,29 @@ def _ask_passphrase(ctx: AppContext, title: str, on_ok, extra_content: ft.Contro
 def _myket_check_update(ctx: AppContext) -> None:
     """Open Myket's update check dialog."""
     from services.myket import check_for_update
+    from services.i18n import translate
+    _t = lambda s: translate(s, ctx.store.data.language)  # noqa: E731
     if not check_for_update(ctx.page):
-        toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
+        toast(ctx.page, _t("Couldn't open Myket. Is it installed?"), error=True)
 
 
 def _myket_rate(ctx: AppContext) -> None:
     """Open the Myket rating/review flow. Asks permission first."""
+    from services.i18n import translate
+    _t = lambda s: translate(s, ctx.store.data.language)  # noqa: E731
     def do_rate():
         from services.myket import open_rating
         if not open_rating(ctx.page):
-            toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
-    confirm(ctx.page, "Rate on Myket?",
-            "This will open Myket's rating page for TAKVPS. You can rate and review the app there.",
-            do_rate, yes_label="Open Myket")
+            toast(ctx.page, _t("Couldn't open Myket. Is it installed?"), error=True)
+    confirm(ctx.page, _t("Rate on Myket?"),
+            _t("This will open Myket's rating page for TAKVPS. You can rate and review the app there."),
+            do_rate, yes_label=_t("Open Myket"))
 
 
 def _myket_open(ctx: AppContext) -> None:
     """Open the app's Myket details page."""
     from services.myket import open_app_page
+    from services.i18n import translate
+    _t = lambda s: translate(s, ctx.store.data.language)  # noqa: E731
     if not open_app_page(ctx.page):
-        toast(ctx.page, "Couldn't open Myket. Is it installed?", error=True)
+        toast(ctx.page, _t("Couldn't open Myket. Is it installed?"), error=True)
