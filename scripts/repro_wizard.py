@@ -1,11 +1,11 @@
-"""Reproduce the installer wizard rendering and inspect the control tree
-for the 'gray blank oversized tile' bug."""
+"""Reproduce the installer wizard rendering and inspect the control tree.
+Confirms: body is a bounded ListView; catalog grids are Row(wrap=True)
+with fixed-width tiles; NO GridView (scrollable) nested in the ListView."""
 import sys
 sys.path.insert(0, "/home/z/my-project")
 
 import flet as ft
 from services import game_servers
-from services.service_installer import InstanceStore
 from ui.components.installer_wizard import InstallerWizard
 
 
@@ -58,62 +58,49 @@ class StubCtx:
     async def open_url(self, url): pass
 
 
-def walk(c, depth=0, path="root"):
-    """Report each control: type, expand, width/height, bgcolor."""
-    indent = "  " * depth
-    name = type(c).__name__
-    bits = []
-    if getattr(c, "expand", None) is not None:
-        bits.append(f"expand={c.expand}")
-    if getattr(c, "width", None) is not None:
-        bits.append(f"width={c.width}")
-    if getattr(c, "height", None) is not None:
-        bits.append(f"height={c.height}")
-    if getattr(c, "bgcolor", None):
-        bits.append(f"bgcolor={c.bgcolor}")
-    if getattr(c, "max_extent", None) is not None:
-        bits.append(f"max_extent={c.max_extent} ratio={getattr(c,'child_aspect_ratio',None)}")
-    if getattr(c, "alignment", None) is not None:
-        bits.append(f"alignment={c.alignment}")
-    print(f"{indent}{name} [{path}] {' '.join(bits)}")
-    # Recurse into common container children
-    for attr in ("controls", "content", "children"):
-        child = getattr(c, attr, None)
-        if child is None: continue
-        if isinstance(child, (list, tuple)):
-            for i, cc in enumerate(child):
-                walk(cc, depth+1, f"{path}.{attr}[{i}]")
-        else:
-            walk(child, depth+1, f"{path}.{attr}")
-
-
 ctx = StubCtx()
 w = InstallerWizard(ctx, "game_servers", "Game Servers",
                     game_servers.CATALOG, game_servers, icon=ft.Icons.SPORTS_ESPORTS)
 w.render()
 
-print("=" * 70)
-print("WIZARD CONTROL TREE (top-level = self.control)")
-print("=" * 70)
-walk(w.control)
-
+body = w.body
+print(f"body type: {type(body).__name__}  (expect ListView)")
+print(f"  body.expand = {body.expand}  (expect True — bounded by parent Column)")
 print()
-print("=" * 70)
-print("BODY children (what render() produced):")
-print("=" * 70)
-for i, c in enumerate(w.body.controls):
-    print(f"  [{i}] {type(c).__name__}  text={getattr(c,'value',None) or getattr(getattr(c,'content',None),'value',None)}")
 
+rows = [c for c in body.controls if isinstance(c, ft.Row) and getattr(c, "wrap", False)]
+grids = [c for c in body.controls if isinstance(c, ft.GridView)]
+print(f"catalog grids (Row wrap=True): {len(rows)}  (expect one per category)")
+print(f"nested GridViews (scrollable) in body: {len(grids)}  (expect 0 — THE BUG FIX)")
 print()
-print("=" * 70)
-print("FIRST GRIDVIEW + its first tile, expanded:")
-print("=" * 70)
-grids = [c for c in w.body.controls if isinstance(c, ft.GridView)]
-if grids:
-    g = grids[0]
-    print(f"GridView: max_extent={g.max_extent} child_aspect_ratio={g.child_aspect_ratio} "
-          f"expand={g.expand} tiles={len(g.controls)}")
+
+if rows:
+    g = rows[0]
+    print(f"first catalog Row: wrap={g.wrap} spacing={g.spacing} run_spacing={g.run_spacing}")
+    print(f"  tiles: {len(g.controls)}")
     if g.controls:
-        walk(g.controls[0], 0, "tile[0]")
-else:
-    print("NO GridView found in body!")
+        t = g.controls[0]
+        print(f"  tile[0]: {type(t).__name__} width={t.width} bgcolor={t.bgcolor} "
+              f"border_radius={t.border_radius} on_click set={bool(t.on_click)}")
+        col = t.content
+        print(f"  tile content: {type(col).__name__} with {len(col.controls)} children:")
+        for i, ch in enumerate(col.controls):
+            cname = type(ch).__name__
+            extra = ""
+            if isinstance(ch, ft.Row):
+                extra = f" children={len(ch.controls)}"
+            elif isinstance(ch, ft.Text):
+                extra = f" text={ch.value!r:.30}"
+            elif isinstance(ch, ft.Icon):
+                extra = f" icon={ch.name} size={ch.size}"
+            elif isinstance(ch, ft.Container):
+                extra = f" height={ch.height}"
+            print(f"    [{i}] {cname}{extra}")
+
+W = 360 - 24
+tile_w = 155
+sp = 12
+cols = (W + sp) // (tile_w + sp)
+print()
+print(f"responsive check on 360px screen: avail={W}dp, tile={tile_w}dp, spacing={sp}dp")
+print(f"  -> {cols} columns per row")
