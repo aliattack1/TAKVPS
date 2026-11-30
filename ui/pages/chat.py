@@ -950,3 +950,36 @@ def open_profile_editor(ctx: AppContext, existing: Optional[AIProfile], done: Ca
         actions=[ft.TextButton(_t("Test"), on_click=test),
                  ft.TextButton(_t("Cancel"), on_click=lambda _: page.pop_dialog()),
                  ft.FilledButton(_t("Save"), on_click=save)]))
+
+
+def chat_page(ctx: AppContext) -> ft.Control:
+    """Full-page AI assistant.
+
+    Previously the chat was a compact dialog overlay (mobile) or a side
+    panel (desktop). The dialog's fixed width + the keyboard squeeze made
+    text wrap badly. As a normal page it fills the whole content area
+    like every other page, so messages get the full width and don't wrap
+    mid-word.
+
+    ``compact=False`` → no close button in the header (navigation back is
+    via the bottom bar / drawer / rail like any other page).
+    ``on_close=None`` → nothing to dismiss (it's a page, not a dialog).
+    """
+    view = ctx.chat.build_view(compact=False, on_close=None)
+    # Wrap in a SafeArea + a max-width container so on very wide desktop
+    # screens the chat column doesn't stretch across the whole monitor
+    # (matches the 900px readability cap used by Shell for other pages).
+    return ft.SafeArea(
+        expand=True,
+        content=ft.Container(
+            expand=True,
+            alignment=ft.Alignment.CENTER,
+            padding=theme.SPACE,
+            content=ft.Container(
+                expand=True,
+                # 900px max matches Shell's main_wrapper readability cap.
+                width=900,
+                content=view,
+            ),
+        ),
+    )
