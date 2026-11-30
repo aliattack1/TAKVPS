@@ -25,8 +25,8 @@ def data_dir() -> Path:
 class Settings:
     theme_mode: str = "system"          # light | dark | system
     language: str = "fa"               # fa (Persian) is the default; user can switch to en in Settings
-    preset: str = "default"
-    accent: str = "#3B82F6"
+    preset: str = "takvps"            # brand theme (neon green + cyan); see ui/theme.py TAKVPS_*
+    accent: str = "#6ef535"           # brand neon green
     font_scale: float = 1.0
     monitor_interval: float = 2.0
     nav_order: list[str] = field(default_factory=lambda: list(DEFAULT_NAV))
@@ -76,7 +76,22 @@ class SettingsStore:
             raw = json.loads(self.path.read_text("utf-8"))
             base = asdict(Settings())
             base.update({k: v for k, v in raw.items() if k in base})
-            return Settings(**base)
+            s = Settings(**base)
+            # One-time brand-theme migration: existing installs that were on
+            # the old generic "default" (blue accent) get upgraded to the new
+            # TAKVPS brand theme (neon green + cyan). Users who explicitly
+            # chose a named preset (midnight, nord, dracula, …) keep theirs.
+            if s.preset == "default":
+                s.preset = "takvps"
+                # Persist the migration directly (self.data isn't set yet
+                # during _load, so we can't call self.save()).
+                try:
+                    tmp = self.path.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(asdict(s), indent=2), "utf-8")
+                    tmp.replace(self.path)
+                except Exception:  # noqa: BLE001
+                    pass
+            return s
         except (OSError, ValueError):
             return Settings()
 
