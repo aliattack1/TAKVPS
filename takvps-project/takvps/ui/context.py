@@ -21,6 +21,7 @@ from services.transfer_history import (TransferHistory, history_path, load as lo
 from storage.activity import ActivityLog
 from storage.applock import AppLockStore
 from storage.ai_profiles import AIProfileStore
+from storage.ai_prompts import PromptStore
 from storage.chats import ChatStore
 from storage.dbprofiles import DbProfileStore
 from storage.snippets import RunHistory, SnippetStore
@@ -52,6 +53,13 @@ class AppContext:
     def __init__(self, page: ft.Page, store: SettingsStore) -> None:
         self.page = page
         self.store = store
+        # Apply the saved terminal color theme early so the first terminal
+        # render uses the right 16-color palette + background.
+        from services.terminal import set_theme
+        try:
+            set_theme(getattr(store.data, "terminal_theme", "default"))
+        except Exception:  # noqa: BLE001
+            pass
         self.vault = Vault(data_dir())
         self.conns = ConnectionStore(data_dir() / "connections.json")
         self.bus = EventBus()
@@ -63,7 +71,8 @@ class AppContext:
         self.monitor_view = None
         self.poller = MonitorPoller(
             self.ssh, self.monitor, lambda: self.store.data.monitor_interval,
-            self._monitor_update, self._monitor_error, page.run_task)
+            self._monitor_update, self._monitor_error, page.run_task,
+            custom_metrics=lambda: getattr(self.store.data, "custom_metrics", []))
         self.bus.subscribe(CONNECTION_STATUS, self._on_status)
         self.applock = AppLockStore(data_dir() / "applock.json")
         self.alert_history: list[Alert] = []
@@ -81,6 +90,7 @@ class AppContext:
         self.alerts = AlertRunner(self.ssh, lambda: float(store.data.alert_interval), self._thresholds,
                                   lambda: list(store.data.alert_services), self._on_alert, page.run_task)
         self.ai_profiles = AIProfileStore(data_dir() / "ai_profiles.json")
+        self.ai_prompts = PromptStore(data_dir() / "ai_prompts.json")
         self.chats = ChatStore(data_dir() / "chats")
         self.activity = ActivityLog(data_dir() / "activity.jsonl")
         self.snippets = SnippetStore(data_dir() / "snippets.json")
@@ -457,6 +467,27 @@ class AppContext:
     # ---------- connection ----------
     async def connect(self, p: ConnectionProfile) -> bool:
         try:
+            # Per-connection PIN gate: servers flagged requires_pin must be
+            # re-confirmed with the app PIN before connecting, even if the
+            # vault is already unlocked. Intended for "production" servers.
+            if getattr(p, "requires_pin", False):
+                if not self.applock.enabled:
+                    toast(self.page, translate(
+                        "This server requires the app PIN, but no PIN is set. "
+                        "Enable App lock in Settings first.", self.store.data.language), error=True)
+                    return False
+                pin = await self.ask_text(
+                    translate("Confirm PIN", self.store.data.language),
+                    translate(f"Enter the app PIN to connect to {p.name}", self.store.data.language),
+                    password=True, ok=translate("Verify", self.store.data.language))
+                if pin is None:
+                    return False
+                ok, wait = self.applock.check(pin)
+                if not ok:
+                    msg = (translate("Too many attempts. Try again in", self.store.data.language) + f" {wait} s."
+                           if wait else translate("Wrong PIN.", self.store.data.language))
+                    toast(self.page, msg, error=True)
+                    return False
             if not await self.ensure_unlocked():
                 return False
             creds = self.conns.credentials(p, self.vault)

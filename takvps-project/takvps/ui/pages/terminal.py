@@ -20,7 +20,7 @@ import flet as ft
 
 from core.errors import TakError
 from services.terminal import (BOLD, ITAL, REV, UNDER, Screen, TerminalSession, color_hex, ctrl_char,
-                               key_sequence)
+                               current_bg, key_sequence)
 from services import tmux as tmux_svc
 from services import term_search
 from services import mouse as mouse_svc
@@ -54,7 +54,7 @@ def _is_mobile() -> bool:
 def _span(text: str, style: tuple) -> ft.TextSpan:
     fg, bg, fl = style
     if fl & REV:
-        fg_c, bg_c = color_hex(bg) or BG, color_hex(fg) or FG
+        fg_c, bg_c = color_hex(bg) or current_bg(), color_hex(fg) or FG
     else:
         fg_c, bg_c = color_hex(fg), color_hex(bg)
     return ft.TextSpan(text, ft.TextStyle(
@@ -602,7 +602,7 @@ class TerminalView:
         # handlers so we can capture clicks and wheel-scrolles when the remote
         # app (vim/less/tmux) has enabled mouse reporting.
         self.output_container = ft.Container(
-            content=self.out, bgcolor=BG, expand=True, padding=6, border_radius=8,
+            content=self.out, bgcolor=current_bg(), expand=True, padding=6, border_radius=8,
             on_tap_down=self._on_tap_down,
             on_hover=self._on_hover,
             on_click=self._on_output_tap,

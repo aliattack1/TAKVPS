@@ -229,6 +229,7 @@ class FileBrowser:
                 ft.PopupMenuItem(content=ft.Text(self._t("New file")), icon=ft.Icons.NOTE_ADD,
                                  on_click=lambda _: self._go(self.new_file))]),
             self._icon_btn(ft.Icons.UPLOAD, "Upload", lambda _: self._go(self.upload)),
+            self._icon_btn(ft.Icons.SYNC, "Sync folder", lambda _: self._sync_folder()),
             self._icon_btn(ft.Icons.TERMINAL, "Open terminal here", lambda _: self._open_terminal_here()),
             self._icon_btn(ft.Icons.STAR, "Bookmark this folder", lambda _: self._toggle_bookmark()),
             self._icon_btn(ft.Icons.DELETE_SWEEP, "Recycle bin", lambda _: self._go(self.open_recycle_bin)),
@@ -970,6 +971,90 @@ class FileBrowser:
         for src, dst, size in FT.plan_entries(plan):
             name = posixpath.basename(dst)
             self.ctx.transfers.add_upload(src, dst, name, size)
+
+    def _sync_folder(self) -> None:
+        """Open the folder-sync dialog: compare the current remote folder
+        with a local folder, show a diff preview, then queue the changes."""
+        page = self.page
+        _t = self._t
+        if self.ctx.ssh.status.value != "connected":
+            toast(page, _t("Connect to a server first."), error=True)
+            return
+        local_field = ft.TextField(label=_t("Local folder path"), expand=True,
+                                   hint_text=_t("/home/user/myproject"),
+                                   value=getattr(self.ctx.store.data, "download_dir", "") or "")
+        mirror_sw = ft.Switch(label=_t("Mirror (delete files not in the source)"), value=False)
+        result = ft.Text("", size=11, font_family="monospace", selectable=True)
+        plan_box = [None]   # holds the built SyncPlan between preview and apply
+
+        async def preview(_=None):
+            lp = (local_field.value or "").strip()
+            if not lp or not os.path.isdir(lp):
+                toast(page, _t("Enter a valid local folder path."), error=True)
+                return
+            result.value = _t("Scanning both folders…")
+            page.update()
+            try:
+                tree = await self._walk_remote(self.cwd)
+            except TakError as e:
+                result.value = f"Remote: {e.message}"
+                page.update()
+                return
+            try:
+                plan = FT.build_sync_plan(lp, tree, self.cwd, mirror=bool(mirror_sw.value))
+            except Exception as e:  # noqa: BLE001
+                result.value = f"Local: {e}"
+                page.update()
+                return
+            plan_box[0] = plan
+            result.value = FT.sync_summary(plan) + "\n\n" + _t("Tap Apply to queue the changes.")
+
+        async def apply(_=None):
+            page.pop_dialog()
+            plan = plan_box[0]
+            if plan is None:
+                return
+            # Queue uploads (local → remote). Remote dirs are created first.
+            if plan.to_upload:
+                rel_dirs = sorted({os.path.dirname(f.rel) for f in plan.to_upload if "/" in f.rel})
+                if rel_dirs:
+                    try:
+                        cmd = FT.make_dirs_command([F.join(self.cwd, d) for d in rel_dirs])
+                        await self.ctx.ssh.run(cmd, timeout=30)
+                    except TakError as e:
+                        toast(page, f"Couldn't create remote dirs: {e.message}", error=True)
+                        return
+                for f in plan.to_upload:
+                    src = os.path.join(local_field.value.strip(), *f.rel.split("/"))
+                    dst = F.join(self.cwd, f.rel)
+                    self.ctx.transfers.add_upload(src, dst, posixpath.basename(dst), f.size)
+            # Queue downloads (remote → local).
+            if plan.to_download:
+                import os as _os
+                from pathlib import Path as _P
+                for f in plan.to_download:
+                    src = F.join(self.cwd, f.rel)
+                    dst = str(_P(local_field.value.strip()) / f.rel)
+                    _os.makedirs(_os.path.dirname(dst), exist_ok=True)
+                    self.ctx.transfers.add_download(src, dst, posixpath.basename(src), f.size)
+            n = len(plan.to_upload) + len(plan.to_download)
+            toast(page, _t("Syncing") + f" {n} " + _t("file(s) — see Transfers."))
+
+        page.show_dialog(ft.AlertDialog(
+            modal=True, scrollable=True,
+            title=ft.Text(_t("Sync folder") + f" — {self.cwd}"),
+            content=ft.Container(width=440, content=ft.Column([
+                ft.Text(_t("Compare the current remote folder with a local folder. "
+                           "Files that differ in size are re-uploaded; remote-only files are downloaded."),
+                        size=12, opacity=0.7),
+                local_field, mirror_sw,
+                ft.FilledTonalButton(_t("Preview changes"), icon=ft.Icons.COMPARE_ARROWS,
+                                     on_click=lambda _: page.run_task(preview)),
+                ft.Container(content=result, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                             padding=8, border_radius=8, height=120),
+            ], tight=True, spacing=8)),
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog()),
+                     ft.FilledButton(_t("Apply"), icon=ft.Icons.SYNC, on_click=lambda _: page.run_task(apply))]))
 
 
     # ------------------------------------------------------------ dialogs

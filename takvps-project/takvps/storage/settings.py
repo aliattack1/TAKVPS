@@ -34,6 +34,7 @@ class Settings:
     last_connection_id: str = ""
     connect_on_launch: bool = False
     first_run_done: bool = False      # first-run tour shown?
+    ai_tour_done: bool = False        # AI-page onboarding tour shown?
     ai_active_profile: str = ""
     ai_default_mode: str = "suggest"
     ai_step_limit: int = 8
@@ -50,11 +51,15 @@ class Settings:
     editor_font_size: int = 14
     terminal_font_size: int = 12
     terminal_auto_scroll: bool = True   # always scroll terminal to bottom on new output
+    terminal_theme: str = "default"     # default / dracula / solarized-dark / tokyo-night / gruvbox / nord
     editor_wrap: bool = True
     editor_backup: bool = False
     # real LineChart in the Monitor. Falls back to bar sparkline when
     # flet-charts isn't installed (see services/charts.charts_available).
     monitor_line_charts: bool = True
+    # User-defined custom metrics: each is {name, cmd}. The command runs on
+    # the server each poll; its numeric stdout becomes a Monitor chart series.
+    custom_metrics: list = field(default_factory=list)  # [{"name": str, "cmd": str}]
     files_sort: str = "name"
     files_reverse: bool = False
     files_hidden: bool = False

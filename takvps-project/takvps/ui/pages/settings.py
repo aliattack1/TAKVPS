@@ -78,6 +78,14 @@ def settings_page(ctx: AppContext) -> ft.Control:
         s.terminal_font_size = int(e.control.value)
         store.save()
 
+    def set_term_theme(e):
+        s.terminal_theme = e.control.value
+        store.save()
+        from services.terminal import set_theme
+        set_theme(s.terminal_theme)
+        # Re-render the current page so the terminal picks up the new colors.
+        ctx.refresh_ui()
+
     def set_backup(e):
         s.editor_backup = e.control.value
         store.save()
@@ -104,6 +112,20 @@ def settings_page(ctx: AppContext) -> ft.Control:
             store.save()
         except (ValueError, TypeError):
             pass
+
+    def _set_custom_metrics(e, s, store):
+        """Parse 'Name | command' lines (one per line) into custom_metrics."""
+        out = []
+        for line in (e.control.value or "").splitlines():
+            line = line.strip()
+            if not line or "|" not in line:
+                continue
+            name, _, cmd = line.partition("|")
+            name, cmd = name.strip(), cmd.strip()
+            if name and cmd:
+                out.append({"name": name, "cmd": cmd})
+        s.custom_metrics = out
+        store.save()
 
     def set_ai_prefer_local(e):
         s.ai_prefer_local = bool(e.control.value)
@@ -209,6 +231,15 @@ def settings_page(ctx: AppContext) -> ft.Control:
                      keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda e: _set_fleet_conc(e, s, store)),
         ft.Text(_t("Max parallel SSH connections when probing or running commands across all servers. "
                 "Lower this on devices with low file-descriptor limits."), size=12, opacity=0.7),
+        ft.Text(_t("Custom metrics"), size=12, opacity=0.7),
+        ft.TextField(
+            label=_t("Custom metrics (one per line: Name | command)"),
+            value="\n".join(f"{m.get('name','')} | {m.get('cmd','')}" for m in getattr(s, "custom_metrics", [])),
+            multiline=True, min_lines=2, max_lines=5,
+            hint_text="Redis queue | redis-cli llen jobs",
+            on_change=lambda e: _set_custom_metrics(e, s, store)),
+        ft.Text(_t("Each command runs on the server every poll; its last number becomes a Monitor chart series. "
+                   "Example: “Connections | ss -s | tail -1 | grep -oP '\\d+'”."), size=12, opacity=0.7),
         ft.Divider(), h("Files"),
         ft.Switch(label=_t("Show hidden files"), value=s.files_hidden, on_change=set_hidden),
         ft.TextField(label=_t("Download folder"), value=s.download_dir, hint_text=str(default_download_dir()),
@@ -246,6 +277,12 @@ def settings_page(ctx: AppContext) -> ft.Control:
         ft.Text(_t("When on (default), the terminal always jumps to the latest output. "
                 "Turn off if you want to scroll up and read older output without being "
                 "pulled back down."), size=12, opacity=0.7),
+        ft.Dropdown(label=_t("Color theme"), value=getattr(s, "terminal_theme", "default"),
+                    on_select=set_term_theme,
+                    options=[ft.DropdownOption(key=k, text=k.replace("-", " ").title())
+                             for k in ("default", "dracula", "solarized-dark", "tokyo-night",
+                                       "gruvbox", "nord")]),
+        ft.Text(_t("Overrides the terminal's 16 ANSI colors + background. Applies live."), size=12, opacity=0.7),
         ft.Divider(), h("Editor"),
         ft.Dropdown(label=_t("Font size"), value=str(s.editor_font_size), on_select=set_font,
                     options=[ft.DropdownOption(key=str(n), text=f"{n} pt") for n in (11, 12, 14, 16, 18, 20)]),
@@ -287,7 +324,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton(_t("App page"), icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v1.4.9 · {_t('Client-only SSH/VPS manager')}",
+        ft.Text(f"TAKVPS v1.5.0 · {_t('Client-only SSH/VPS manager')}",
                 size=11, opacity=0.5),
     ])
 

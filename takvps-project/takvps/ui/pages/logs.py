@@ -12,7 +12,7 @@ from services import logs as L
 from services.i18n import translate
 from services.runner import strip_ansi
 from .. import theme
-from ..components.common import toast
+from ..components.common import ask_ai_about, toast
 from ..context import AppContext
 
 SHOWN = 500
@@ -57,6 +57,8 @@ class LogsView:
             ft.Row([self.search, self.case_btn, self.re_btn], scroll=ft.ScrollMode.AUTO),
             ft.Row([ft.FilledButton(self._t("Load"), icon=ft.Icons.REFRESH, on_click=lambda _: self.page.run_task(self.fetch)),
                     self.follow_btn, self.pause_btn,
+                    ft.IconButton(ft.Icons.SMART_TOY, tooltip=self._t("Ask AI about this output"),
+                                  width=44, height=44, on_click=lambda _: self._ask_ai()),
                     ft.IconButton(ft.Icons.COPY, tooltip=self._t("Copy / export"), width=44, height=44,
                                   on_click=lambda _: self.page.run_task(self.export))], wrap=True, spacing=4),
             self.status, ft.Container(self.view, expand=True, padding=8, border_radius=8,
@@ -180,6 +182,22 @@ class LogsView:
         self.status.color = ft.Colors.ERROR if err else None
         self._dirty = False
         self.page.update()
+
+    def _ask_ai(self) -> None:
+        """Send the current (filtered) log output to the AI chat for analysis."""
+        try:
+            vis = L.filter_lines(self.lines, self.search.value or "", self.case, self.regex)
+        except ValueError:
+            vis = self.lines
+        if not vis:
+            toast(self.page, self._t("No log lines to analyze. Load a log first."))
+            return
+        # Cap the payload so we don't blow the token budget on huge logs.
+        tail = vis[-120:] if len(vis) > 120 else vis
+        context = f"[{self.src.label}]\n" + "\n".join(tail)
+        ask_ai_about(self.ctx, self.src.label, context,
+                     prompt_hint=self._t("The user is looking at these log lines and wants you to spot "
+                                         "errors, explain what's happening, and suggest what to do"))
 
     async def export(self) -> None:
         try:

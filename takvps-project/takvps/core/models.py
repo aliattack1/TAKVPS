@@ -15,6 +15,11 @@ class Credentials:
     private_key: Optional[str] = field(default=None, repr=False)
     passphrase: Optional[str] = field(default=None, repr=False)
     jump: Optional["Credentials"] = None     # ProxyJump-style hop (may chain)
+    # Per-hop keep-alive (seconds, 0 = disable) and unanswered-packet limit.
+    keepalive_interval: int = 30
+    keepalive_count_max: int = 3
+    # SOCKS proxy URL ("socks5://host:port"). Empty = direct.
+    socks_proxy: str = ""
 
 
 @dataclass

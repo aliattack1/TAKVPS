@@ -7,7 +7,7 @@ from core.errors import TakError
 from services import systemd as SD
 from services.i18n import translate
 from .. import theme
-from ..components.common import empty_state, toast
+from ..components.common import ask_ai_about, empty_state, refreshable, toast
 from ..components.livelog import open_live_tail
 from ..context import AppContext
 
@@ -15,6 +15,16 @@ _ACTIVE = {"active": ft.Colors.GREEN, "failed": ft.Colors.RED, "activating": ft.
            "reloading": ft.Colors.AMBER, "deactivating": ft.Colors.AMBER}
 FILTERS = [("all", "All"), ("active", "Active"), ("failed", "Failed"), ("inactive", "Inactive")]
 MAX_RENDER = 300
+
+
+def _ask_ai_service(ctx, u, _t) -> None:
+    """Build a context-rich prompt about a systemd unit and open the AI chat."""
+    ctx_line = (f"systemd unit: {u.name}\n"
+                f"  description: {u.description or '—'}\n"
+                f"  active: {u.active}, sub: {u.sub}, enabled: {u.enabled}, failed: {u.failed}")
+    ask_ai_about(ctx, u.short, ctx_line,
+                 prompt_hint=_t("The user selected this systemd service and wants you to explain what it does "
+                                "and, if it's failing, why that might be and how to fix it"))
 
 
 class ServicesView:
@@ -40,7 +50,8 @@ class ServicesView:
                     ft.IconButton(ft.Icons.REFRESH, tooltip=_t("Refresh"), width=44, height=44,
                                   on_click=lambda _: self.page.run_task(self.load)),
                     ft.FilledButton(_t("New"), icon=ft.Icons.ADD, on_click=lambda _: self.page.run_task(self.new_unit))], scroll=ft.ScrollMode.AUTO),
-            self.progress, self.search, self.seg, self.banner, self.list], expand=True, spacing=8))
+            self.progress, self.search, self.seg, self.banner,
+            refreshable(self.list, lambda: self.page.run_task(self.load))], expand=True, spacing=8))
         self.render()
 
     # ---- data ----
@@ -138,7 +149,9 @@ class ServicesView:
             item(_t("Recent logs"), ft.Icons.ARTICLE, lambda _: self.page.run_task(self.logs, u)),
             item(_t("Follow logs (live)"), ft.Icons.PODCASTS, lambda _: self.page.run_task(
                 open_live_tail, self.ctx, _t("{name} logs").format(name=u.short), SD.journal_command(u.name, 50, True), True)),
-            item(_t("Edit unit file"), ft.Icons.EDIT_NOTE, lambda _: self.page.run_task(self.edit_unit, u))])
+            item(_t("Edit unit file"), ft.Icons.EDIT_NOTE, lambda _: self.page.run_task(self.edit_unit, u)),
+            item(_t("Ask AI about this"), ft.Icons.SMART_TOY,
+                 lambda _: _ask_ai_service(self.ctx, u, _t))])
         chips = [chip(f"{u.active}/{u.sub}" if u.sub and u.sub != u.active else u.active,
                       _ACTIVE.get(u.active, ft.Colors.OUTLINE))]
         if u.enabled:

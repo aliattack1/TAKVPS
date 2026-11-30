@@ -59,15 +59,31 @@ def connections_page(ctx: AppContext) -> ft.Control:
         sub = [ft.Text(p.target, size=12, opacity=0.7)]
         if p.tags:
             sub.append(ft.Text(" · ".join(p.tags), size=11, opacity=0.6))
-        # Status pill — semantic color (green=connected, neutral=never connected).
+        # 3-tier health badge:
+        #   green   = currently connected (active session)
+        #   amber   = connected within the last 24h but not active now
+        #   muted   = never connected, or last seen > 24h ago (stale)
+        import time as _time
+        age = _time.time() - p.last_connected if p.last_connected else 0
         if active:
             status = status_pill(_t("Connected"), "ok", dot=True)
+            dot_color = ft.Colors.GREEN
+        elif p.last_connected > 0 and age < 86400:
+            status = status_pill(f"{_t('Last connected')} {time_ago(p.last_connected)}",
+                                 "warning", dot=False)
+            dot_color = ft.Colors.AMBER
         elif p.last_connected > 0:
             status = status_pill(f"{_t('Last connected')} {time_ago(p.last_connected)}",
                                  "neutral", dot=False)
+            dot_color = ft.Colors.OUTLINE
         else:
             status = status_pill(_t("Never connected"), "muted", dot=False)
+            dot_color = ft.Colors.OUTLINE
         sub.append(status)
+        # Show a lock icon on PIN-gated (production) servers so the extra
+        # auth step is visible before tapping Connect.
+        lock_icon = [ft.Icon(ft.Icons.LOCK, size=14, color=ft.Colors.ON_SURFACE_VARIANT,
+                             tooltip=_t("Requires app PIN"))] if getattr(p, "requires_pin", False) else []
 
         async def tap(_):
             await open_profile(p)
@@ -80,9 +96,9 @@ def connections_page(ctx: AppContext) -> ft.Control:
                 ft.Container(width=6, height=56, border_radius=3, bgcolor=p.color),
                 ft.Column([ft.Text(p.name, size=16, weight=ft.FontWeight.W_600), *sub],
                           spacing=2, expand=True),
-                # Active indicator dot — small, only when actually connected.
-                ft.Icon(ft.Icons.CIRCLE, size=10,
-                        color=ft.Colors.GREEN if active else ft.Colors.OUTLINE),
+                *lock_icon,
+                # Active indicator dot — 3-tier color matches the status pill.
+                ft.Icon(ft.Icons.CIRCLE, size=10, color=dot_color),
                 menu(p)], vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     top = ft.Row([
@@ -159,6 +175,29 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         value=getattr(p, "ai_context", "") or "",
         multiline=True, min_lines=2, max_lines=4,
         hint_text=_t("e.g.") + " 'Production blog — don't restart nginx during 09:00–17:00 UTC'")
+    # Per-server keep-alive tuning. The defaults (30s / 3) work for most
+    # servers; users on flaky mobile networks can lower the interval or raise
+    # the count so idle sessions don't get killed by NAT timeouts.
+    ka_interval = ft.TextField(
+        label=_t("Keep-alive interval (s)"),
+        value=str(getattr(p, "keepalive_interval", 30)),
+        keyboard_type=ft.KeyboardType.NUMBER, width=120,
+        hint_text="30")
+    ka_count = ft.TextField(
+        label=_t("Max unanswered"),
+        value=str(getattr(p, "keepalive_count_max", 3)),
+        keyboard_type=ft.KeyboardType.NUMBER, width=120,
+        hint_text="3")
+    # SOCKS proxy — route the SSH connection through a proxy (e.g. to escape
+    # networks that block direct port 22). Empty = direct connection.
+    socks_field = ft.TextField(
+        label=_t("SOCKS proxy (optional)"),
+        value=getattr(p, "socks_proxy", "") or "",
+        hint_text="socks5://127.0.0.1:1080")
+    # Require the app PIN before connecting to this server.
+    requires_pin_sw = ft.Switch(
+        label=_t("Require app PIN before connecting"),
+        value=getattr(p, "requires_pin", False))
     result = ft.Text("", size=12)
 
     def draw_swatches():
@@ -314,11 +353,22 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
             prt = int(port.value)
         except ValueError:
             prt = 0
+        try:
+            ka_i = max(0, int(ka_interval.value or 30))
+        except ValueError:
+            ka_i = 30
+        try:
+            ka_c = max(1, int(ka_count.value or 3))
+        except ValueError:
+            ka_c = 3
         prof = replace(p, name=name.value.strip(), host=host.value.strip(), port=prt,
                        username=user.value.strip(), auth=next(iter(auth.selected)),
                        tags=[t.strip() for t in tags.value.split(",") if t.strip()],
                        color=color[0], jump_id=jump.value or "",
-                       ai_context=(ai_note.value or "").strip())
+                       ai_context=(ai_note.value or "").strip(),
+                       keepalive_interval=ka_i, keepalive_count_max=ka_c,
+                       socks_proxy=(socks_field.value or "").strip(),
+                       requires_pin=bool(requires_pin_sw.value))
         sec = Secrets(password=password.value or None,
                       private_key=(key.value.strip() + "\n") if key.value.strip() else None,
                       passphrase=passphrase.value or None)
@@ -367,6 +417,13 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
              ft.Text(_t("AI instructions"), size=12, opacity=0.7),
              ai_note,
              ft.Text(_t("Added to the AI assistant's system prompt when this server is active. Use it for hard constraints the model should never violate."),
+                     size=11, opacity=0.6),
+             ft.Divider(height=1),
+             ft.Text(_t("Connection"), size=12, opacity=0.7),
+             ft.Row([ka_interval, ka_count], spacing=theme.SPACE),
+             socks_field,
+             requires_pin_sw,
+             ft.Text(_t("Keep-alive packets keep idle sessions alive across NAT/firewall timeouts. SOCKS proxy routes the connection through a relay (useful when port 22 is blocked). The PIN gate re-prompts for the app PIN before connecting."),
                      size=11, opacity=0.6),
              result],
             tight=True, spacing=theme.SPACE)),

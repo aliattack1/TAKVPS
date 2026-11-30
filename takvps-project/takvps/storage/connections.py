@@ -43,6 +43,19 @@ class ConnectionProfile:
     # nginx during 09:00–17:00 UTC"). Appended to the system prompt when this
     # server is the active connection.
     ai_context: str = ""
+    # Per-server SSH keep-alive tuning (overrides the 30s/3 default). Lets
+    # users on flaky mobile networks keep idle sessions alive, or raise the
+    # count_max before the connection is considered dead.
+    keepalive_interval: int = 30      # seconds between keepalive packets (0 = off)
+    keepalive_count_max: int = 3      # unanswered keepalives before disconnect
+    # SOCKS proxy (e.g. "socks5://127.0.0.1:1080" or "socks5h://host:port").
+    # Routes the SSH connection through a SOCKS proxy — useful for networks
+    # that block direct port-22. Empty = direct connection.
+    socks_proxy: str = ""
+    # When True, connecting to this server re-prompts for the app PIN /
+    # biometric unlock first. Intended for "production" servers that should
+    # not be reachable without an extra auth step.
+    requires_pin: bool = False
 
     @property
     def target(self) -> str:
@@ -169,7 +182,10 @@ class ConnectionStore:
             return vault.decrypt(token) if token else None
 
         s = secrets or Secrets()
-        creds = Credentials(host=p.host, port=p.port, username=p.username)
+        creds = Credentials(host=p.host, port=p.port, username=p.username,
+                            keepalive_interval=p.keepalive_interval,
+                            keepalive_count_max=p.keepalive_count_max,
+                            socks_proxy=p.socks_proxy)
         if p.auth == "password":
             creds.password = pick(s.password, p.password_enc)
         else:
@@ -215,7 +231,11 @@ class ConnectionStore:
                     port=int(d.get("port", 22)), auth=d.get("auth", "password"),
                     tags=list(d.get("tags", [])), color=d.get("color", "#3B82F6"),
                     jump_id=idmap.get(d.get("jump_id", ""), ""), id=idmap[d["id"]],
-                    ai_context=d.get("ai_context", ""))
+                    ai_context=d.get("ai_context", ""),
+                    keepalive_interval=int(d.get("keepalive_interval", 30)),
+                    keepalive_count_max=int(d.get("keepalive_count_max", 3)),
+                    socks_proxy=d.get("socks_proxy", ""),
+                    requires_pin=bool(d.get("requires_pin", False)))
                 if d.get("password"):
                     p.password_enc = vault.encrypt(d["password"])
                 if d.get("private_key"):
