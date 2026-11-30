@@ -426,7 +426,8 @@ def test_static_sites_deploy_form_builds_fields():
     import flet as ft
     entry = static_sites.by_id("hugo")
     fields = []
-    collector = _make_deploy_form(entry, fields)
+    _t = lambda s: s  # identity translate for the test
+    collector = _make_deploy_form(entry, fields, _t)
     assert len(fields) > 0
     # Verify the collector validates: empty repo returns None.
     # (We can't drive the TextFields without a page, so just confirm the

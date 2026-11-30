@@ -7,7 +7,7 @@ the shared wizard's `deploy_form` + `build_steps` hooks.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 import flet as ft
 
@@ -20,26 +20,33 @@ from ui.components.installer_wizard import wizard_page
 from ui.context import AppContext
 
 
-def _make_deploy_form(entry: CatalogEntry, fields: list[ft.Control]) -> "callable":
-    """Append form fields to `fields` and return a collector that reads them."""
+def _make_deploy_form(entry: CatalogEntry, fields: list[ft.Control],
+                      _t: Callable[[str], str]) -> "callable":
+    """Append form fields to `fields` and return a collector that reads them.
+
+    ``_t`` is the wizard's translate function so labels follow the user's
+    language (the app defaults to Persian).
+    """
     page_ref: list = []
-    name_f = ft.TextField(label="Site name (slug)", hint_text="e.g. my-blog",
+    name_f = ft.TextField(label=_t("Site name (slug)"), hint_text="my-blog",
                           value="my-site", autofocus=True, border_radius=theme.RADIUS_MD)
-    repo_f = ft.TextField(label="Git repo URL", hint_text="https://github.com/me/my-site.git",
+    repo_f = ft.TextField(label=_t("Git repo URL"),
+                          hint_text="https://github.com/me/my-site.git",
                           border_radius=theme.RADIUS_MD)
-    branch_f = ft.TextField(label="Branch / tag", value="main", border_radius=theme.RADIUS_MD)
-    domain_f = ft.TextField(label="Domain (for Caddy auto-HTTPS / nginx server_name)",
+    branch_f = ft.TextField(label=_t("Branch / tag"), value="main",
+                            border_radius=theme.RADIUS_MD)
+    domain_f = ft.TextField(label=_t("Domain (Caddy auto-HTTPS / nginx server_name)"),
                             hint_text="my-site.example.org",
                             border_radius=theme.RADIUS_MD)
-    web_dd = ft.Dropdown(label="Web server", value="caddy",
-                         options=[ft.DropdownOption(key="caddy", text="Caddy (auto-HTTPS via Let's Encrypt)"),
-                                  ft.DropdownOption(key="nginx", text="nginx (HTTP only, manual HTTPS)")])
+    web_dd = ft.Dropdown(label=_t("Web server"), value="caddy",
+                         options=[ft.DropdownOption(key="caddy", text=_t("Caddy (auto-HTTPS via Let's Encrypt)")),
+                                  ft.DropdownOption(key="nginx", text=_t("nginx (HTTP only, manual HTTPS)"))])
     fields.extend([
         ft.Container(height=4),
-        ft.Text("Deploy settings", size=13, weight=ft.FontWeight.W_600),
+        ft.Text(_t("Deploy settings"), size=13, weight=ft.FontWeight.W_600),
         name_f, repo_f, branch_f, domain_f, web_dd,
-        ft.Text("Caddy will fetch a real Let's Encrypt cert automatically if the domain points here and port 80 is open. "
-                "For a local test, set the domain to localhost:2015 (no cert).",
+        ft.Text(_t("Caddy fetches a real Let's Encrypt cert automatically if the domain points here and port 80 is open. "
+                   "For a local test, set the domain to localhost:2015 (no cert)."),
                 size=11, opacity=0.7),
     ])
 
@@ -49,11 +56,8 @@ def _make_deploy_form(entry: CatalogEntry, fields: list[ft.Control]) -> "callabl
         branch = (branch_f.value or "").strip() or "main"
         domain = (domain_f.value or "").strip() or "localhost"
         if not name or not repo:
-            # We don't have a direct page handle here; the wizard's caller
-            # (the dialog) is what shows toasts. Use the wizard's page via
-            # the field-control hierarchy.
             try:
-                toast(name_f.page, "Fill in the site name and repo URL.", error=True)
+                toast(name_f.page, _t("Fill in the site name and repo URL."), error=True)
             except Exception:  # noqa: BLE001
                 pass
             return None

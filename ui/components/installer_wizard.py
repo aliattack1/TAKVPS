@@ -68,8 +68,9 @@ class InstallerWizard:
         icon: str = ft.Icons.APPS,
         # Optional: a function that builds extra form fields to show in the
         # install dialog (e.g. repo URL for static sites) and returns a dict
-        # of overrides to merge into the Instance config.
-        deploy_form: Optional[Callable[[CatalogEntry, list[ft.Control]], Callable[[], Optional[dict]]]] = None,
+        # of overrides to merge into the Instance config. Receives the
+        # wizard's `_t` (translate) so form labels follow the user's language.
+        deploy_form: Optional[Callable[[CatalogEntry, list[ft.Control], Callable[[str], str]], Callable[[], Optional[dict]]]] = None,
         # Optional: a function that returns the install steps for a catalog
         # entry, given the form data. Used by static sites to build the
         # pipeline from the user's repo URL + domain.
@@ -92,17 +93,27 @@ class InstallerWizard:
             on_change=lambda _: self.render(),
             border_radius=theme.RADIUS_MD,
         )
-        self.body = ft.Column(spacing=theme.SPACE, expand=True)
-        self.control = ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
-            ft.Row([
-                ft.Text(self.title, size=22, weight=ft.FontWeight.W_600, expand=True),
-                ft.IconButton(ft.Icons.REFRESH, width=44, height=44,
-                              tooltip=self._t("Refresh"),
-                              on_click=lambda _: self.page.run_task(self.load)),
-            ], scroll=ft.ScrollMode.AUTO),
-            self.search,
-            self.body,
-        ], expand=True)
+        # Page structure matches the proven packages.py / snippets.py layout:
+        #   Container(expand=True) > Column(expand=True) > [header, search, ListView(expand=True)]
+        # The body ListView is the *bounded* scroll container. (Previously the
+        # body was a Column(expand=True) nested inside the top-level ListView,
+        # which gave it unbounded height — the empty_state(expand=True) inside
+        # then expanded to fill a giant gray box, the "gray blank oversized
+        # element" bug. Putting the ListView inside a bounded Column fixes it.)
+        self.body = ft.ListView(spacing=theme.SPACE, expand=True, padding=0)
+        self.control = ft.Container(
+            padding=theme.SPACE, expand=True,
+            content=ft.Column([
+                ft.Row([
+                    ft.Text(self.title, size=22, weight=ft.FontWeight.W_600, expand=True),
+                    ft.IconButton(ft.Icons.REFRESH, width=44, height=44,
+                                  tooltip=self._t("Refresh"),
+                                  on_click=lambda _: self.page.run_task(self.load)),
+                ], scroll=ft.ScrollMode.AUTO),
+                self.search,
+                self.body,
+            ], expand=True, spacing=theme.SPACE),
+        )
 
     # ---- lifecycle ----
     @property
@@ -149,9 +160,18 @@ class InstallerWizard:
             for inst in insts:
                 cols.append(self._instance_card(inst))
         else:
-            cols.append(empty_state(
-                self.icon, self._t("Nothing installed yet"),
-                self._t("Browse the catalog below and tap an entry to install it."),
+            # Compact hint (NOT the full empty_state — that has expand=True
+            # baked in and would balloon to fill the viewport, pushing the
+            # catalog below it off-screen). A small muted line is enough
+            # since the catalog is the main content right underneath.
+            cols.append(ft.Container(
+                padding=ft.Padding.symmetric(horizontal=theme.SPACE_SM, vertical=theme.SPACE_SM),
+                content=ft.Row([
+                    ft.Icon(self.icon, size=18, opacity=0.5,
+                            color=ft.Colors.ON_SURFACE_VARIANT),
+                    ft.Text(self._t("Nothing installed yet — pick from the catalog below."),
+                            size=12, opacity=0.7, expand=True),
+                ], spacing=8),
             ))
 
         # 2. Catalog section
@@ -209,7 +229,7 @@ class InstallerWizard:
                 ], spacing=4),
             ))
         return ft.GridView(
-            controls=tiles, max_extent=180, child_aspect_ratio=0.95,
+            controls=tiles, max_extent=170, child_aspect_ratio=1.0,
             spacing=theme.SPACE, run_spacing=theme.SPACE, expand=False,
         )
 
@@ -293,7 +313,7 @@ class InstallerWizard:
         form_fields: list[ft.Control] = []
         form_collector: Optional[Callable[[], Optional[dict]]] = None
         if self._deploy_form is not None:
-            form_collector = self._deploy_form(entry, form_fields)
+            form_collector = self._deploy_form(entry, form_fields, self._t)
         # Install button
         install_btn = ft.FilledButton(_t("Install…"), icon=ft.Icons.DOWNLOAD,
                                       on_click=lambda _: self._begin_install(entry, form_collector))
@@ -483,7 +503,7 @@ class InstallerWizard:
 
 def wizard_page(ctx: AppContext, tool_id: str, title: str, catalog: list[CatalogEntry],
                 module, icon: str = ft.Icons.APPS,
-                deploy_form: Optional[Callable[[CatalogEntry, list[ft.Control]], Callable[[], Optional[dict]]]] = None,
+                deploy_form: Optional[Callable[[CatalogEntry, list[ft.Control], Callable[[str], str]], Callable[[], Optional[dict]]]] = None,
                 build_steps: Optional[Callable[[CatalogEntry, dict], list[Step]]] = None) -> ft.Control:
     """Construct the wizard view, schedule its initial load, return its control."""
     w = InstallerWizard(ctx, tool_id, title, catalog, module, icon=icon,

@@ -134,6 +134,15 @@ TRANSLATIONS = {
     "Homepage": "صفحه خانه",
     "Tap to manage": "برای مدیریت ضربه بزنید",
     "Fill in the site name and repo URL.": "نام سایت و آدرس مخزن را پر کنید.",
+    "Deploy settings": "تنظیمات استقرار",
+    "Site name (slug)": "نام سایت (slug)",
+    "Git repo URL": "آدرس مخزن Git",
+    "Branch / tag": "شاخه / تگ",
+    "Domain (Caddy auto-HTTPS / nginx server_name)": "دامنه (HTTPS خودکار Caddy / server_name انجینکس)",
+    "Web server": "سرور وب",
+    "Caddy (auto-HTTPS via Let's Encrypt)": "Caddy (HTTPS خودکار با Let's Encrypt)",
+    "nginx (HTTP only, manual HTTPS)": "انجینکس (فقط HTTP، HTTPS دستی)",
+    "Caddy fetches a real Let's Encrypt cert automatically if the domain points here and port 80 is open. For a local test, set the domain to localhost:2015 (no cert).": "Caddy در صورتی که دامنه به اینجا اشاره کند و پورت ۸۰ باز باشد، به‌طور خودکار گواهینامه واقعی Let's Encrypt دریافت می‌کند. برای تست محلی، دامنه را localhost:2015 تنظیم کنید (بدون گواهینامه).",
 
     # Settings sections
     "Appearance": "ظاهر",
