@@ -49,16 +49,21 @@ from .pages.users import users_page
 from .pages.wireguard import wireguard_page
 from .pages.k8s import k8s_page
 from .pages.proxy import proxy_page
+from .pages.game_servers import game_servers_page
+from .pages.selfhosted import selfhosted_page
+from .pages.mail import mail_page
+from .pages.static_sites import static_sites_page
 from .theme import PHONE_MAX_WIDTH, RADIUS, SPACE
 
-LIVE_KEYS = ("servers", "overview", "monitor", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "quick")   # rebuilt on connection events
+LIVE_KEYS = ("servers", "overview", "monitor", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "quick", "game_servers", "selfhosted", "mail", "static_sites")   # rebuilt on connection events
 BOTTOM_SLOTS = 4
 PANEL_WIDTH = 400
 FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings", "files", "terminal",
             "editor", "snippets", "services", "cron", "packages", "docker", "nginx",
             "logs", "firewall", "processes", "network", "users", "quick", "activity",
             "fleet", "backups", "alerts", "health", "diskusage", "databases",
-            "tunnels", "envedit", "wireguard", "k8s", "proxy")
+            "tunnels", "envedit", "wireguard", "k8s", "proxy",
+            "game_servers", "selfhosted", "mail", "static_sites")
 # pages that show a badge count (key → count function name on ctx)
 BADGE_KEYS = {"alerts": "_alert_count", "activity": "_activity_count"}
 
@@ -127,6 +132,10 @@ class Shell:
             "wireguard": Dest("wireguard", _t("WireGuard"), I.VPN_LOCK, lambda: wireguard_page(c)),
             "k8s": Dest("k8s", _t("Kubernetes"), I.CLOUD, lambda: k8s_page(c)),
             "proxy": Dest("proxy", _t("Reverse Proxy"), I.LAN, lambda: proxy_page(c)),
+            "game_servers": Dest("game_servers", _t("Game Servers"), I.SPORTS_ESPORTS, lambda: game_servers_page(c)),
+            "selfhosted": Dest("selfhosted", _t("Self-Hosted Apps"), I.APPS, lambda: selfhosted_page(c)),
+            "mail": Dest("mail", _t("Mail Server"), I.MAIL, lambda: mail_page(c)),
+            "static_sites": Dest("static_sites", _t("Static Sites"), I.WEB, lambda: static_sites_page(c)),
             "tools": Dest("tools", _t("Tools"), I.APPS, lambda: tools_page(c)),
             "chat": Dest("chat", _t("AI assistant"), I.SMART_TOY, lambda: chat_page(c)),
             "settings": Dest("settings", _t("Settings"), I.SETTINGS, lambda: settings_page(c)),
@@ -147,7 +156,7 @@ class Shell:
             saved.remove("tools")
             saved.insert(BOTTOM_SLOTS - 1, "tools")
         order = [k for k in saved if k in reg]
-        order += [k for k in ("tools", "chat", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "quick", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "servers", "settings") if k not in order]
+        order += [k for k in ("tools", "chat", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "quick", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "game_servers", "selfhosted", "mail", "static_sites", "servers", "settings") if k not in order]
         order += [k for k in reg if k not in order]
         # Persist the migrated nav_order back so we don't redo this every render.
         if list(c.store.data.nav_order) != saved:

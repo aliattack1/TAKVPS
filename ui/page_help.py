@@ -71,6 +71,22 @@ PAGE_HELP = {
     "Uses the server's own kubectl — nothing installed by the app.",
     "proxy": "Reverse-proxy manager: detects Caddy or Traefik. Shows status (running/stopped). "
     "Caddy: generate config templates (static site, reverse proxy, PHP-FPM) with copy button.",
+    "game_servers": "Game Server Manager: browse the catalog of 26+ open-source / free-to-host games "
+    "(Mindustry, Minecraft/PaperMC, Minetest, OpenTTD, Factorio headless, Terraria, Xonotic, …). "
+    "Each entry shows RAM/disk/CPU requirements, ports, and a description BEFORE install. "
+    "Installing creates a per-server tile; tap it to start/stop, view logs, or uninstall.",
+    "selfhosted": "Self-Hosted App Installer: one-tap install for 50+ popular open-source apps "
+    "(Nextcloud, Jellyfin, Vaultwarden, Pi-hole, Home Assistant, Gitea, Immich, n8n, Uptime Kuma, …). "
+    "Each entry shows hardware requirements + description. All installs are Docker-based; the Docker "
+    "manager installs Docker if it's missing.",
+    "mail": "Mail Server Installer: pick from Mailcow, Mailu, Stalwart, Maddy, Postal, or a classic "
+    "Postfix+Dovecot+Rspamd apt stack. Auto-opens the standard mail ports (25, 80, 443, 110, 143, "
+    "465, 587, 993, 995) with ufw — SSH is always re-allowed first. IMPORTANT: mail also needs port "
+    "25 unblocked by your cloud provider + rDNS pointing to your mail hostname.",
+    "static_sites": "Static Site Deployer: connect a git repo, pick a generator (Hugo, Jekyll, Astro, "
+    "11ty, Gatsby, Vite, VuePress, Docusaurus, MkDocs, Next.js, Zola), choose Caddy (auto-HTTPS) or "
+    "nginx. The deploy pipeline clones → builds → stages to /var/www → writes the web-server block → "
+    "reloads. Each deployed site appears as a tile here and in Tools.",
     "tools": "Tools hub: one tap to any manager page.",
     "settings": "Settings: theme, monitoring, files, AI assistant, terminal, editor, security, "
     "backup & restore, fleet concurrency, per-server AI prompts.",
@@ -142,6 +158,18 @@ PERSIAN_PAGE_HELP = {
     "از kubectl خود سرور استفاده می‌کند — چیزی توسط برنامه نصب نمی‌شود.",
     "proxy": "مدیر پراکسی معکوس: Caddy یا Traefik را تشخیص می‌دهد. وضعیت را نشان می‌دهد (در حال اجرا/متوقف). "
     "Caddy: تولید قالب‌های پیکربندی (سایت ایستا، پراکسی معکوس، PHP-FPM) با دکمه کپی.",
+    "game_servers": "مدیر سرور بازی: کاتالوگ ۲۶+ بازی متن‌باز/آزاد برای هاست (Mindustry، Minecraft/PaperMC، "
+    "Minetest، OpenTTD، Factorio headless، Terraria، Xonotic، …). هر ورودی قبل از نصب، نیاز رم/دیسک/پردازنده، "
+    "پورت‌ها و توضیحات را نشان می‌دهد. نصب یک کاشی مخصوص همان سرور می‌سازد؛ برای شروع/توقف، لاگ یا حذف نصب ضربه بزنید.",
+    "selfhosted": "نصب‌کننده اپلیکیشن‌های خود-میزبانی: نصب با یک ضربه برای ۵۰+ اپ متن‌باز محبوب "
+    "(Nextcloud، Jellyfin، Vaultwarden، Pi-hole، Home Assistant، Gitea، Immich، n8n، Uptime Kuma، …). "
+    "هر ورودی نیازهای سخت‌افزاری + توضیحات را نشان می‌دهد. همه نصب‌ها مبتنی بر Docker؛ اگر داکر نصب نباشد نصب می‌شود.",
+    "mail": "نصب‌کننده سرور ایمیل: انتخاب از میان Mailcow، Mailu، Stalwart، Maddy، Postal یا استک کلاسیک "
+    "Postfix+Dovecot+Rspamd. پورت‌های استاندارد ایمیل (۲۵، ۸۰، ۴۴۳، ۱۱۰، ۱۴۳، ۴۶۵، ۵۸۷، ۹۹۳، ۹۹۵) با ufw باز می‌شوند "
+    "— SSH همیشه ابتدا مجاز می‌شود. مهم: ایمیل همچنین نیاز به باز بودن پورت ۲۵ توسط ارائه‌دهنده ابری + rDNS دارد.",
+    "static_sites": "استقرار سایت ایستا: مخزن git را متصل کنید، یک تولیدکننده انتخاب کنید (Hugo، Jekyll، Astro، "
+    "11ty، Gatsby، Vite، VuePress، Docusaurus، MkDocs، Next.js، Zola)، Caddy (HTTPS خودکار) یا nginx را انتخاب کنید. "
+    "خط لوله: clone → build → stage به /var/www → نوشتن بلوک وب‌سرور → reload.",
     "tools": "هاب ابزارها: یک ضربه به هر صفحه مدیریتی.",
     "settings": "تنظیمات: پوسته، نظارت، فایل‌ها، دستیار هوش مصنوعی، ترمینال، ویرایشگر، امنیت، "
     "بکاپ و بازیابی، همزمانی عملیات گروهی، دستورات هوش مصنوعی برای هر سرور.",

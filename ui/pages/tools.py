@@ -4,6 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from services.i18n import translate
+from services.service_installer import InstanceStore
 from .. import theme
 from ..context import AppContext
 
@@ -18,6 +19,11 @@ TOOLS = [
     ("proxy", "Reverse Proxy", I.LAN, "Caddy / Traefik manager"),
     ("wireguard", "WireGuard", I.VPN_LOCK, "VPN interface & peers"),
     ("k8s", "Kubernetes", I.CLOUD, "Pods, deployments, services"),
+    # ---- Service Installer framework tools ----
+    ("game_servers", "Game Servers", I.SPORTS_ESPORTS, "Install & manage game servers"),
+    ("selfhosted", "Self-Hosted Apps", I.APPS, "One-tap install 50+ apps"),
+    ("mail", "Mail Server", I.MAIL, "Mailcow / Mailu / Stalwart / Maddy"),
+    ("static_sites", "Static Sites", I.WEB, "Deploy git repos to Caddy/nginx"),
     ("health", "Health score", I.HEALTH_AND_SAFETY, "0-100 with fixes"),
     ("diskusage", "Disk usage", I.PIE_CHART, "What uses space + cleanup"),
     ("databases", "Databases", I.STORAGE, "MySQL, Postgres, SQLite, Redis"),
@@ -38,6 +44,14 @@ TOOLS = [
     ("files", "Files", I.FOLDER, "Browse & transfer"),
     ("editor", "Editor", I.EDIT_NOTE, "Edit remote files"),
 ]
+
+# Maps an instance's tool id → (label, icon, navigate key) for dynamic tiles.
+_INSTANCE_TILES = {
+    "game_servers": ("Game", I.SPORTS_ESPORTS, "game_servers"),
+    "selfhosted": ("App", I.APPS, "selfhosted"),
+    "mail": ("Mail", I.MAIL, "mail"),
+    "static_sites": ("Site", I.WEB, "static_sites"),
+}
 
 
 def _tile(ctx: AppContext, label: str, icon: str, desc: str, on_click) -> ft.Container:
@@ -62,6 +76,50 @@ def _tile(ctx: AppContext, label: str, icon: str, desc: str, on_click) -> ft.Con
     )
 
 
+def _instance_tiles(ctx: AppContext) -> list[ft.Container]:
+    """Dynamic tiles for installed service instances on the current server.
+
+    When you install a game server / app / mail stack / static site, a
+    tile appears here named after that instance. Tapping it opens the
+    parent tool's page so you can manage that instance.
+    """
+    cid = ctx.active.id if ctx.active else ""
+    if not cid:
+        return []
+    store = InstanceStore()
+    tiles: list[ft.Container] = []
+    for inst in store.for_connection(cid):
+        meta = _INSTANCE_TILES.get(inst.tool)
+        if not meta:
+            continue
+        prefix, icon, nav_key = meta
+        # Subtle badge on the icon so dynamic tiles are distinguishable
+        # from the static catalog tiles above.
+        def _open(_=None, k=nav_key):
+            ctx.navigate(k)
+        tiles.append(ft.Container(
+            border_radius=theme.RADIUS,
+            padding=theme.SPACE,
+            ink=True,
+            bgcolor=ft.Colors.SECONDARY_CONTAINER,
+            on_click=_open,
+            content=ft.Column([
+                ft.Row([
+                    ft.Icon(icon, size=22, color=ft.Colors.PRIMARY),
+                    ft.Container(padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                                 border_radius=theme.RADIUS_PILL,
+                                 bgcolor=ft.Colors.PRIMARY_CONTAINER,
+                                 content=ft.Text(prefix, size=9, weight=ft.FontWeight.W_700,
+                                                 color=ft.Colors.ON_PRIMARY_CONTAINER)),
+                ], spacing=4),
+                ft.Text(inst.name, weight=ft.FontWeight.W_600, max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS, size=13),
+                ft.Text("Tap to manage", size=10, opacity=0.7, max_lines=1),
+            ], spacing=2),
+        ))
+    return tiles
+
+
 def tools_page(ctx: AppContext) -> ft.Control:
     lang = ctx.store.data.language
     _t = lambda s: translate(s, lang)  # noqa: E731
@@ -76,6 +134,11 @@ def tools_page(ctx: AppContext) -> ft.Control:
     diff_tile = _tile(ctx, "Compare files", ft.Icons.COMPARE_ARROWS,
                       "Diff a file between two servers", on_click=open_diff)
     tiles.append(diff_tile)
+
+    # Dynamic tiles for installed service instances.
+    inst_tiles = _instance_tiles(ctx)
+    if inst_tiles:
+        tiles.extend(inst_tiles)
 
     # Responsive grid: max_extent=170 → ~2 columns on a 360px phone,
     # ~4 on a 768px tablet, ~6+ on desktop. child_aspect_ratio=1.25 gives
