@@ -340,13 +340,16 @@ def test_wizard_constructs_and_renders_connected(tool_id, title, catalog, module
     raising, and the catalog grid contains one tile per catalog entry."""
     w, ctx = _build_wizard(tool_id, title, catalog, module)
     w.render()
-    # The body should have at least: an empty-state or instances section +
-    # a "Browse catalog" header + a category header + a GridView per category.
+    # The body should have at least: a "Your instances" hint + a "Browse
+    # catalog" header + a category header + a Row(wrap=True) per category.
     assert len(w.body.controls) > 0
-    # Find all GridViews in the body — their combined tiles should cover
-    # every catalog entry (since the search box is empty).
+    # Find all catalog grids in the body — their combined tiles should cover
+    # every catalog entry (since the search box is empty). The grid is a
+    # Row(wrap=True) of fixed-width tiles (NOT a GridView — GridView is a
+    # ScrollableControl and can't be nested inside the body ListView).
     import flet as ft
-    grids = [c for c in w.body.controls if isinstance(c, ft.GridView)]
+    grids = [c for c in w.body.controls
+             if isinstance(c, ft.Row) and getattr(c, "wrap", False)]
     tile_count = sum(len(g.controls) for g in grids)
     assert tile_count == len(catalog), (
         f"{tool_id}: expected {len(catalog)} catalog tiles, got {tile_count}")
@@ -389,7 +392,8 @@ def test_wizard_search_filters_catalog():
     w.search.value = "nextcloud"
     w.render()
     import flet as ft
-    grids = [c for c in w.body.controls if isinstance(c, ft.GridView)]
+    grids = [c for c in w.body.controls
+             if isinstance(c, ft.Row) and getattr(c, "wrap", False)]
     tile_count = sum(len(g.controls) for g in grids)
     # "nextcloud" matches the Nextcloud entry (and maybe a few others by
     # description), but should be far fewer than the full 82.

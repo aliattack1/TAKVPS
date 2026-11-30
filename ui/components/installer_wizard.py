@@ -201,10 +201,22 @@ class InstallerWizard:
         except Exception:  # noqa: BLE001
             pass
 
-    def _catalog_grid(self, entries: list[CatalogEntry]) -> ft.GridView:
+    def _catalog_grid(self, entries: list[CatalogEntry]) -> ft.Row:
+        """A responsive wrap of fixed-width catalog tiles.
+
+        Uses Row(wrap=True) — NOT GridView — because GridView inherits from
+        ScrollableControl (it is itself scrollable). Nesting a GridView
+        inside the body ListView (also scrollable) leaves the inner GridView
+        with no bounded viewport height, so it rendered as a gray blank
+        oversized box — the reported bug. Row is non-scrollable: it computes
+        its own intrinsic height from how many wrap-lines the tiles form,
+        and wraps based on the available width (2 per row on a phone, 4+ on
+        a tablet). Fixed-width tiles (155dp) keep the grid aligned.
+        """
         tiles: list[ft.Control] = []
         for e in entries:
             tiles.append(ft.Container(
+                width=155,
                 border_radius=theme.RADIUS,
                 padding=theme.SPACE,
                 ink=True,
@@ -212,25 +224,23 @@ class InstallerWizard:
                 on_click=lambda _, e=e: self._open_detail(e),
                 content=ft.Column([
                     ft.Row([
-                        ft.Icon(e.icon or ft.Icons.APPS, size=24, color=ft.Colors.PRIMARY),
+                        ft.Icon(e.icon or ft.Icons.APPS, size=22, color=ft.Colors.PRIMARY),
                         ft.Text(e.name, weight=ft.FontWeight.W_600, expand=True,
                                 max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                    ], spacing=8),
+                    ], spacing=6),
                     ft.Text(e.description, size=11, opacity=0.7, max_lines=3,
                             overflow=ft.TextOverflow.ELLIPSIS),
                     ft.Container(height=2),
-                    ft.Row([
-                        ft.Container(padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-                                     border_radius=theme.RADIUS_PILL,
-                                     bgcolor=ft.Colors.SECONDARY_CONTAINER,
-                                     content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
-                                                     color=ft.Colors.ON_SECONDARY_CONTAINER)),
-                    ], spacing=4, wrap=True),
+                    ft.Container(padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                                 border_radius=theme.RADIUS_PILL,
+                                 bgcolor=ft.Colors.SECONDARY_CONTAINER,
+                                 content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
+                                                 color=ft.Colors.ON_SECONDARY_CONTAINER)),
                 ], spacing=4),
             ))
-        return ft.GridView(
-            controls=tiles, max_extent=170, child_aspect_ratio=1.0,
-            spacing=theme.SPACE, run_spacing=theme.SPACE, expand=False,
+        return ft.Row(
+            controls=tiles, wrap=True,
+            spacing=theme.SPACE, run_spacing=theme.SPACE,
         )
 
     def _instance_card(self, inst: Instance) -> ft.Control:
