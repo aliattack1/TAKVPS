@@ -18,7 +18,7 @@ from .components.palette import open_palette
 from .pages.activity import activity_page
 from .pages.alerts import alerts_page
 from .pages.backups import backups_page
-from .pages.chat import ChatController
+from .pages.chat import ChatController, chat_page
 from .pages.cron import cron_page
 from .pages.databases import databases_page
 from .pages.diskusage import diskusage_page
@@ -128,6 +128,7 @@ class Shell:
             "k8s": Dest("k8s", _t("Kubernetes"), I.CLOUD, lambda: k8s_page(c)),
             "proxy": Dest("proxy", _t("Reverse Proxy"), I.LAN, lambda: proxy_page(c)),
             "tools": Dest("tools", _t("Tools"), I.APPS, lambda: tools_page(c)),
+            "chat": Dest("chat", _t("AI assistant"), I.SMART_TOY, lambda: chat_page(c)),
             "settings": Dest("settings", _t("Settings"), I.SETTINGS, lambda: settings_page(c)),
         }
         saved = list(c.store.data.nav_order)
@@ -146,7 +147,7 @@ class Shell:
             saved.remove("tools")
             saved.insert(BOTTOM_SLOTS - 1, "tools")
         order = [k for k in saved if k in reg]
-        order += [k for k in ("tools", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "quick", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "servers", "settings") if k not in order]
+        order += [k for k in ("tools", "chat", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "quick", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "servers", "settings") if k not in order]
         order += [k for k in reg if k not in order]
         # Persist the migrated nav_order back so we don't redo this every render.
         if list(c.store.data.nav_order) != saved:
@@ -229,38 +230,34 @@ class Shell:
                 content=ft.Container(width=w, height=h, content=browser.control)))
 
     def _toggle_chat(self, _=None) -> None:
-        if self._is_wide() and self.panel == "chat":
-            self.panel = None
-            self.render()
-        else:
-            self.open_chat()
+        # Chat is now a normal page — the topbar AI button just navigates to it.
+        # (Previously this toggled a side panel on desktop; that's gone.)
+        self.open_chat()
 
     def open_chat(self, prefill: Optional[str] = None) -> None:
+        """Navigate to the AI assistant page.
+
+        Previously this opened chat as a compact dialog (mobile) or a side
+        panel (desktop). The dialog's fixed width + keyboard squeeze made
+        text wrap badly, and the side panel was narrow. Now chat is a
+        normal full page — it fills the content area like every other
+        page, so messages get the full width and don't wrap mid-word.
+        """
         chat = self.ctx.chat
-        if self._is_wide():
-            if self.panel == "chat" and chat.view:
-                if prefill:
-                    chat.prefill(prefill)
-                return
-            chat.pending_prefill = prefill
-            self.panel = "chat"
-            self.render()
-        else:
-            # On mobile: open chat as a full-screen dialog so it fills the
-            # available space even when the keyboard is open.
-            chat.pending_prefill = prefill
-            view = chat.build_view(compact=True, on_close=lambda: self.page.pop_dialog())
-            w = min((self.page.width or 400) - 16, 600)
-            h = min((self.page.height or 700) - 80, 700)
-            self.page.show_dialog(ft.AlertDialog(
-                modal=True,
-                content=ft.Container(width=w, height=h, content=view)))
+        # If we're already on the chat page, just set the prefill.
+        if self.key == "chat" and chat.view:
+            if prefill:
+                chat.prefill(prefill)
+            return
+        # Stash the prefill so ChatView picks it up when it builds.
+        chat.pending_prefill = prefill
+        self.select_key("chat")
 
     def _close_panel(self) -> None:
-        # Cancel AI chat streaming if active
-        if self.panel == "chat" and self.ctx.chat and self.ctx.chat.task:
-            if not self.ctx.chat.task.done():
-                self.ctx.chat.task.cancel()
+        # The only side panel left is the files panel (chat is now a full page).
+        # If a chat stream happens to be running when the user navigates away
+        # from the chat page, ChatController.set_running(False) handles cleanup
+        # via the page_hooks visibility callback — no cancel needed here.
         self.panel = None
         self.render()
 
@@ -427,10 +424,9 @@ class Shell:
             if self.panel == "files" and self.key != "files":
                 panel = FileBrowser(self.ctx, compact=True, on_close=self._close_panel)
                 row += [ft.VerticalDivider(width=1), ft.Container(width=PANEL_WIDTH, content=panel.control)]
-            elif self.panel == "chat":
-                view = self.ctx.chat.build_view(compact=True, on_close=self._close_panel)
-                row += [ft.VerticalDivider(width=1),
-                        ft.Container(width=PANEL_WIDTH + 40, padding=8, content=view)]
+            # Note: chat is no longer a side panel — it's a full page
+            # registered in the dests table. The wide/desktop AI button in
+            # the topbar now navigates to the chat page via open_chat().
             p.add(ft.SafeArea(expand=True, content=ft.Row(row, expand=True)))
         else:
             def drawer_pick(e):
