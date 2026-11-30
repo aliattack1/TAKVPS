@@ -31,12 +31,90 @@ import flet as ft
 # preset -> (seed, dark surface override or None)
 PRESETS: dict[str, tuple[str, str | None]] = {
     "default": ("#3B82F6", None),
+    "takvps": ("#6ef535", "#0A0F14"),   # brand theme — see TAKVPS_DARK / TAKVPS_LIGHT
     "midnight": ("#6366F1", "#0B1020"),
     "amoled": ("#22C55E", "#000000"),
     "nord": ("#88C0D0", "#2E3440"),
     "dracula": ("#BD93F9", "#282A36"),
     "solarized": ("#B58900", "#002B36"),
 }
+
+# ---------------------------------------------------------------------------
+# TAKVPS brand theme — neon green (#6ef535) + cyan (#13e6fc)
+# ---------------------------------------------------------------------------
+# The app's signature colors, matched to the icon. Both accents are vivid,
+# neon-terminal greens/cyans — so the surfaces are kept calm and deep
+# (dark) or cool off-white (light) so the accents pop without competing
+# for attention. The dark variant leans into a "modern terminal" feel
+# (deep blue-black like GitHub's dark dimmed), which suits a VPS / ops
+# tool; the light variant is a cool, low-glare off-white for daytime use.
+#
+# Color-role logic (Material 3):
+#   primary      = neon green  → FAB, active nav, primary buttons, links
+#   secondary    = cyan        → info badges, secondary chips, toggles
+#   tertiary     = cyan (dup)  → M3 expects 3 accents; we reuse cyan
+#   *_container  = dim tint of the accent → cards/badges (not the neon)
+#   on_*         = high-contrast text for content sitting on that role
+TAKVPS_DARK = ft.ColorScheme(
+    primary="#6ef535",
+    on_primary="#06210A",
+    primary_container="#1B3D11",
+    on_primary_container="#9BF381",
+    secondary="#13e6fc",
+    on_secondary="#001A20",
+    secondary_container="#003744",
+    on_secondary_container="#A6F0FF",
+    tertiary="#13e6fc",
+    on_tertiary="#001A20",
+    tertiary_container="#003744",
+    on_tertiary_container="#A6F0FF",
+    # Deep blue-black surface ramp — calm, lets the neon accents pop.
+    surface="#0A0F14",
+    on_surface="#E6EDF3",
+    on_surface_variant="#8B98A5",
+    surface_container_lowest="#05080C",
+    surface_container_low="#0D1117",
+    surface_container="#11161D",
+    surface_container_high="#1A2029",
+    surface_container_highest="#222B36",
+    outline="#3A4452",
+    outline_variant="#283038",
+    error="#F87171",
+    on_error="#3B0A0A",
+)
+
+TAKVPS_LIGHT = ft.ColorScheme(
+    # Slightly darkened neon green so text/links stay legible on white;
+    # fills (buttons, FAB) still read as the brand green.
+    primary="#3DB82B",
+    on_primary="#FFFFFF",
+    primary_container="#C8F5A0",
+    on_primary_container="#1B3D11",
+    secondary="#0E9DBA",
+    on_secondary="#FFFFFF",
+    secondary_container="#B0EEFA",
+    on_secondary_container="#003744",
+    tertiary="#0E9DBA",
+    on_tertiary="#FFFFFF",
+    tertiary_container="#B0EEFA",
+    on_tertiary_container="#003744",
+    # Cool off-white surface ramp — low-glare, harmonizes with cyan/green.
+    surface="#F4F7FA",
+    on_surface="#0A0F14",
+    on_surface_variant="#4A5562",
+    surface_container_lowest="#FFFFFF",
+    surface_container_low="#EEF2F6",
+    surface_container="#E6EBF1",
+    surface_container_high="#DDE4EC",
+    surface_container_highest="#D2DAE3",
+    outline="#9AA5B1",
+    outline_variant="#C4CCD4",
+    error="#DC2626",
+    on_error="#FFFFFF",
+)
+
+# Brand accent colors — surfaced as quick-pick swatches in Settings.
+TAKVPS_ACCENTS = ["#6ef535", "#13e6fc"]
 
 # ---------------------------------------------------------------------------
 # Spacing scale (4-step geometric — Tailwind-like)
@@ -241,7 +319,7 @@ def apply(page: ft.Page, mode: str, preset: str, accent: str,
         language: UI language code ("en", "fa"). When "fa", the page is set
             to RTL and the Persian font is registered.
     """
-    seed, dark_surface = PRESETS.get(preset, PRESETS["default"])
+    seed, dark_surface = PRESETS.get(preset, PRESETS["takvps"])
     if preset == "default":
         seed = accent
 
@@ -254,22 +332,23 @@ def apply(page: ft.Page, mode: str, preset: str, accent: str,
 
     # Build the Theme object. Flet's Theme has a `font_family` field that
     # sets the default font for all text controls.
-    base_kwargs: dict = {"color_scheme_seed": seed}
-    if persian_font:
-        base_kwargs["font_family"] = persian_font
-    # Use the new visual_density token to make the app slightly more
-    # compact by default — this matches the Linear/Vercel dashboard
-    # aesthetic (high information density, calm surfaces).
-    base_kwargs["visual_density"] = ft.VisualDensity.COMPACT
-    page.theme = ft.Theme(**base_kwargs)
+    font_kw = {"font_family": persian_font} if persian_font else {}
+    density_kw = {"visual_density": ft.VisualDensity.COMPACT}
 
-    if dark_surface:
-        page.dark_theme = ft.Theme(color_scheme_seed=seed,
-                                    color_scheme=ft.ColorScheme(surface=dark_surface),
-                                    visual_density=ft.VisualDensity.COMPACT,
-                                    **({"font_family": persian_font} if persian_font else {}))
+    if preset == "takvps":
+        # Brand theme: full two-color ColorScheme (green + cyan) for both
+        # light and dark modes, instead of a single seed-derived scheme.
+        page.theme = ft.Theme(color_scheme=TAKVPS_LIGHT, **font_kw, **density_kw)
+        page.dark_theme = ft.Theme(color_scheme=TAKVPS_DARK, **font_kw, **density_kw)
     else:
-        page.dark_theme = ft.Theme(**base_kwargs)
+        base_kwargs: dict = {"color_scheme_seed": seed, **font_kw, **density_kw}
+        page.theme = ft.Theme(**base_kwargs)
+        if dark_surface:
+            page.dark_theme = ft.Theme(color_scheme_seed=seed,
+                                        color_scheme=ft.ColorScheme(surface=dark_surface),
+                                        **font_kw, **density_kw)
+        else:
+            page.dark_theme = ft.Theme(**base_kwargs)
     page.theme_mode = {"light": ft.ThemeMode.LIGHT, "dark": ft.ThemeMode.DARK}.get(
         mode, ft.ThemeMode.SYSTEM)
 

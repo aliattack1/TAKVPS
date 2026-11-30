@@ -385,7 +385,14 @@ class TerminalController:
             self.page.run_task(self._check_cwd_after_enter)
             return
         if key == "Backspace":
-            self.send_key("backspace")
+            # On mobile the soft-keyboard Backspace is ALSO picked up by the
+            # sentinel TextField's _on_input (which sends backspace when the
+            # sentinel is deleted). If we send it here too, the PTY gets TWO
+            # \x7f bytes per tap → 2 characters deleted instead of 1.
+            # So on mobile, let _on_input handle it; on desktop (no soft
+            # keyboard, sentinel never fires) we send it here.
+            if not _is_mobile():
+                self.send_key("backspace")
             return
 
         # ---- Ctrl+↑ / Ctrl+↓ for in-app command history ----

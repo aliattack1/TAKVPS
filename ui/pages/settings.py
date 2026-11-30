@@ -175,7 +175,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
 
     swatches = ft.Row(wrap=True, controls=[
         ft.Container(width=44, height=44, border_radius=22, bgcolor=c, data=c, on_click=set_accent)
-        for c in ["#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]])
+        for c in ["#6ef535", "#13e6fc", "#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]])
 
     # Persian translation helper for section headers and switch labels.
     from services.i18n import translate
@@ -287,7 +287,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton(_t("App page"), icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v1.4.8 · {_t('Client-only SSH/VPS manager')}",
+        ft.Text(f"TAKVPS v1.4.9 · {_t('Client-only SSH/VPS manager')}",
                 size=11, opacity=0.5),
     ])
 
