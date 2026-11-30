@@ -249,3 +249,215 @@ def test_mail_dns_records_include_spf_dmarc_dkim_mx():
     assert "v=spf1" in txt_values
     assert "v=DMARC1" in txt_values
     assert "v=DKIM1" in txt_values
+
+
+# ---------------------------------------------------------------------------
+# UI wiring — exercise the wizard's connected render + detail dialog so the
+# Flet control graph is regression-tested, not just the pure helpers.
+# ---------------------------------------------------------------------------
+
+class _StubStatus:
+    value = "connected"
+
+
+class _StubSSH:
+    status = _StubStatus()
+
+
+class _StubActive:
+    id = "conn-test"
+    name = "test-server"
+
+
+class _StubStoreData:
+    language = "en"
+
+
+class _StubStore:
+    data = _StubStoreData()
+
+
+class _StubPage:
+    """Minimal page stub: records dialogs shown and width."""
+    def __init__(self):
+        self.dialogs = []
+        self._width = 400
+        self._toasts = []
+    def update(self):
+        pass
+    def show_dialog(self, dlg):
+        self.dialogs.append(dlg)
+    def pop_dialog(self):
+        if self.dialogs:
+            self.dialogs.pop()
+    def run_task(self, fn, *a, **k):
+        # Don't actually run async tasks in tests — just record.
+        pass
+    @property
+    def width(self):
+        return self._width
+
+
+class _StubCtx:
+    """Stub AppContext with just the surface the wizard touches."""
+    def __init__(self):
+        self.store = _StubStore()
+        self.active = _StubActive()
+        self.ssh = _StubSSH()
+        self.page = _StubPage()
+    async def safe_run(self, cmd, timeout=30, sudo=False, input_text=None):
+        # Return a fake result so load() status checks don't crash.
+        from core.ssh_client import RunResult
+        return RunResult(stdout="active", stderr="", exit_code=0)
+    async def safe_confirm(self, title, detail=""):
+        return False
+    async def run_privileged(self, cmd, timeout=60, input_text=None, log_as=None):
+        from core.ssh_client import RunResult
+        return RunResult(stdout="ok", stderr="", exit_code=0)
+    async def ask_typed(self, title, body, word):
+        return False
+    async def open_url(self, url):
+        pass
+
+
+def _build_wizard(tool_id, title, catalog, module):
+    from ui.components.installer_wizard import InstallerWizard
+    import flet as ft
+    ctx = _StubCtx()
+    icon = {"game_servers": ft.Icons.SPORTS_ESPORTS, "selfhosted": ft.Icons.APPS,
+            "mail": ft.Icons.MAIL, "static_sites": ft.Icons.WEB}[tool_id]
+    return InstallerWizard(ctx, tool_id, title, catalog, module, icon=icon), ctx
+
+
+@pytest.mark.parametrize("tool_id,title,catalog,module", [
+    ("game_servers", "Game Servers", game_servers.CATALOG, game_servers),
+    ("selfhosted", "Self-Hosted Apps", selfhosted_mod.CATALOG, selfhosted_mod),
+    ("mail", "Mail Server", mail_server.CATALOG, mail_server),
+    ("static_sites", "Static Sites", static_sites.CATALOG, static_sites),
+])
+def test_wizard_constructs_and_renders_connected(tool_id, title, catalog, module):
+    """The wizard builds its control tree on a connected server without
+    raising, and the catalog grid contains one tile per catalog entry."""
+    w, ctx = _build_wizard(tool_id, title, catalog, module)
+    w.render()
+    # The body should have at least: an empty-state or instances section +
+    # a "Browse catalog" header + a category header + a GridView per category.
+    assert len(w.body.controls) > 0
+    # Find all GridViews in the body — their combined tiles should cover
+    # every catalog entry (since the search box is empty).
+    import flet as ft
+    grids = [c for c in w.body.controls if isinstance(c, ft.GridView)]
+    tile_count = sum(len(g.controls) for g in grids)
+    assert tile_count == len(catalog), (
+        f"{tool_id}: expected {len(catalog)} catalog tiles, got {tile_count}")
+
+
+def test_wizard_detail_dialog_opens_with_hardware_table():
+    """Tapping a catalog entry opens a dialog showing the hardware reqs
+    table (RAM/Disk/CPU) and the long description."""
+    w, ctx = _build_wizard("game_servers", "Game Servers",
+                           game_servers.CATALOG, game_servers)
+    entry = game_servers.by_id("mindustry")
+    w._open_detail(entry)
+    assert ctx.page.dialogs, "no dialog shown"
+    dlg = ctx.page.dialogs[-1]
+    # The dialog content is a Column; walk it for the hardware strings.
+    body_text = _flatten_text(dlg.content.content)
+    assert "RAM (min)" in body_text
+    assert "Disk (min)" in body_text
+    assert "CPU (min)" in body_text
+    assert "Mindustry" in body_text
+    # The long description should appear verbatim.
+    assert entry.long_description[:60] in body_text
+
+
+def test_wizard_detail_dialog_lists_ports():
+    """The detail dialog lists every declared port with its purpose."""
+    w, ctx = _build_wizard("mail", "Mail Server", mail_server.CATALOG, mail_server)
+    entry = mail_server.by_id("mailcow")
+    w._open_detail(entry)
+    body_text = _flatten_text(ctx.page.dialogs[-1].content.content)
+    # Mailcow declares the standard mail ports; each should appear.
+    for p in (25, 80, 443, 465, 587, 993):
+        assert str(p) in body_text, f"port {p} not shown in detail dialog"
+
+
+def test_wizard_search_filters_catalog():
+    """Typing in the search box filters the catalog grid."""
+    w, ctx = _build_wizard("selfhosted", "Self-Hosted Apps",
+                           selfhosted_mod.CATALOG, selfhosted_mod)
+    w.search.value = "nextcloud"
+    w.render()
+    import flet as ft
+    grids = [c for c in w.body.controls if isinstance(c, ft.GridView)]
+    tile_count = sum(len(g.controls) for g in grids)
+    # "nextcloud" matches the Nextcloud entry (and maybe a few others by
+    # description), but should be far fewer than the full 82.
+    assert 1 <= tile_count <= 5
+    assert tile_count < len(selfhosted_mod.CATALOG)
+
+
+def test_wizard_instance_card_renders_for_installed_instance(tmp_path):
+    """When an Instance is recorded for the current connection, the wizard
+    shows an instance card with start/stop/logs/uninstall buttons."""
+    from services.service_installer import InstanceStore, Instance, new_instance_id
+    # Point the wizard's store at a temp file so the instance is visible.
+    inst = Instance(id=new_instance_id("mindustry"), catalog_id="mindustry",
+                    tool="game_servers", name="Survival server",
+                    install_path="/opt/takvps-games/mindustry",
+                    ports=[6567], connection_id="conn-test")
+    store = InstanceStore(path=tmp_path / "inst.json")
+    store.add(inst)
+    w, ctx = _build_wizard("game_servers", "Game Servers",
+                           game_servers.CATALOG, game_servers)
+    # Swap in the temp-backed store so the wizard sees our instance.
+    w.store = store
+    w.render()
+    body_text = _flatten_text(w.body)
+    assert "Survival server" in body_text
+    # The install path should appear (monospace label under the name).
+    assert "/opt/takvps-games/mindustry" in body_text
+
+
+def test_static_sites_deploy_form_builds_fields():
+    """The static-sites deploy form adds the repo URL / branch / domain /
+    web-server fields to the dialog."""
+    from ui.pages.static_sites import _make_deploy_form
+    import flet as ft
+    entry = static_sites.by_id("hugo")
+    fields = []
+    collector = _make_deploy_form(entry, fields)
+    assert len(fields) > 0
+    # Verify the collector validates: empty repo returns None.
+    # (We can't drive the TextFields without a page, so just confirm the
+    # collector is callable and the fields include a Dropdown for the web
+    # server choice.)
+    assert callable(collector)
+    labels = " ".join(getattr(f, "label", "") or "" for f in fields)
+    assert "Git repo URL" in labels
+    assert "Branch" in labels
+    assert "Domain" in labels
+    assert "Web server" in labels
+
+
+def _flatten_text(control):
+    """Recursively extract all Text .value strings from a Flet control tree."""
+    out = []
+    if control is None:
+        return ""
+    # Text controls store their string in .value
+    val = getattr(control, "value", None)
+    if isinstance(val, str):
+        out.append(val)
+    # Recurse into common container fields.
+    for attr in ("content", "controls", "children", "columns", "rows", "actions",
+                 "segments", "title"):
+        child = getattr(control, attr, None)
+        if child is None:
+            continue
+        if isinstance(child, (list, tuple)):
+            for c in child:
+                out.append(_flatten_text(c))
+        else:
+            out.append(_flatten_text(child))
+    return " ".join(out)
