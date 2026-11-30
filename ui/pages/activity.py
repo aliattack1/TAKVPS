@@ -75,10 +75,38 @@ def activity_page(ctx: AppContext) -> ft.Control:
         page.update()
 
     def clear(_):
+        # Undo-able clear: stash the raw file, clear immediately, restore on Undo.
+        # This replaces the old confirm-dialog pattern with Material 3's
+        # "confirm with undo" — the action happens at once, but the user gets a
+        # 5-second window to take it back.
+        from ..components.common import undo_snackbar
+        stash = ""
+        try:
+            stash = ctx.activity.path.read_text("utf-8") if ctx.activity.path.exists() else ""
+        except OSError:
+            pass
+
         def do():
             ctx.activity.clear()
             ctx.refresh_ui()
-        confirm(page, _t("Clear the activity log?"), _t("This only removes the history on this device."), do, yes_label=_t("Clear"))
+
+        def undo():
+            try:
+                if stash:
+                    ctx.activity.path.write_text(stash, "utf-8")
+                    # Reset the chain pointer so new records append correctly.
+                    from services.audit_chain import GENESIS
+                    ctx.activity._last_hash = GENESIS
+                    # Recompute last hash from the restored records.
+                    recs = ctx.activity.recent(1)
+                    if recs and "hash" in recs[-1]:
+                        ctx.activity._last_hash = recs[-1]["hash"]
+            except OSError:
+                pass
+            ctx.refresh_ui()
+
+        do()
+        undo_snackbar(page, _t("Cleared the activity log."), undo)
 
     def verify_integrity(_):
         """check the hash chain and show the result."""
@@ -101,6 +129,43 @@ def activity_page(ctx: AppContext) -> ft.Control:
             ], tight=True, spacing=8)),
             actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
 
+    def export_log(_):
+        """Export the full tamper-evident activity chain as JSON.
+
+        Writes every record (including the prev_hash/hash chain fields) so the
+        export can be independently verified later with audit_chain.verify_records.
+        Saves to the user's download dir if set, else shows a copyable text dialog.
+        """
+        import json as _json, time as _time
+        from pathlib import Path
+        recs = ctx.activity.recent(100000)     # all records
+        payload = _json.dumps({
+            "exported_at": _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime()),
+            "server_count": len({r.get("server", "?") for r in recs}),
+            "record_count": len(recs),
+            "records": recs,
+        }, indent=2, ensure_ascii=False)
+        dd = getattr(ctx.store.data, "download_dir", "") or ""
+        if dd and Path(dd).exists():
+            fn = Path(dd) / f"takvps-activity-{_time.strftime('%Y%m%d-%H%M%S')}.json"
+            try:
+                fn.write_text(payload, "utf-8")
+                toast(page, _t("Exported") + f" {len(recs)} " + _t("records to") + f" {fn}")
+                return
+            except OSError:
+                pass        # fall through to the copyable dialog
+        # Fallback: selectable text in a dialog (works everywhere, incl. mobile).
+        page.show_dialog(ft.AlertDialog(
+            scrollable=True,
+            title=ft.Text(_t("Export activity log")), modal=True,
+            content=ft.Container(width=380, content=ft.Column([
+                ft.Text(_t("Long-press to select and copy. Includes the SHA-256 hash chain for tamper-evidence."),
+                        size=12, opacity=0.7),
+                ft.TextField(value=payload[:20000], multiline=True, min_lines=8, max_lines=14,
+                             read_only=True, text_size=11),
+            ], tight=True, spacing=8)),
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
+
     seg.on_change = draw
     search.on_change = draw
     # initial fill without page.update (the page is being built)
@@ -109,6 +174,7 @@ def activity_page(ctx: AppContext) -> ft.Control:
     page.run_task(_first, draw, ctx, recs)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
         ft.Row([ft.Text(_t("Activity"), size=22, weight=ft.FontWeight.W_600, expand=True),
+                ft.IconButton(ft.Icons.IOS_SHARE, tooltip=_t("Export log"), width=44, height=44, on_click=export_log),
                 ft.IconButton(ft.Icons.VERIFIED, tooltip=_t("Verify integrity"), width=44, height=44, on_click=verify_integrity),
                 ft.IconButton(ft.Icons.DELETE_SWEEP, tooltip=_t("Clear log"), width=44, height=44, on_click=clear)], scroll=ft.ScrollMode.AUTO),
         ft.Text(_t("Commands this app ran on your servers (reads are not logged). Stored only on this device."), size=11, opacity=0.6),

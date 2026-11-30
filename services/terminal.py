@@ -33,7 +33,65 @@ def _palette() -> list[str]:
     return base
 
 
+# ---------------------------------------------------------------------------
+# Terminal color themes
+# ---------------------------------------------------------------------------
+# Each theme overrides the first 16 ANSI colors (the "standard" + "bright"
+# set used by ls, prompts, syntax highlighting, etc.) and the terminal
+# background. The 216-color cube and 24-step grayscale (indices 16-255) are
+# standardized and shared across all themes.
+#
+# The 16 colors are: black red green yellow blue magenta cyan white,
+# then their bright variants.
+TERMINAL_THEMES: dict[str, tuple[str, list[str]]] = {
+    "default": ("#000000", [
+        "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
+        "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"]),
+    "dracula": ("#282a36", [
+        "#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2",
+        "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff"]),
+    "solarized-dark": ("#002b36", [
+        "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+        "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"]),
+    "tokyo-night": ("#1a1b26", [
+        "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+        "#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"]),
+    "gruvbox": ("#282828", [
+        "#282828", "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a", "#a89984",
+        "#928374", "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c", "#ebdbb2"]),
+    "nord": ("#2e3440", [
+        "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+        "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4"]),
+}
+
+_CURRENT_THEME = "default"
+_CURRENT_BG = TERMINAL_THEMES["default"][0]
+
+
 PALETTE = _palette()
+
+
+def set_theme(name: str) -> None:
+    """Switch the terminal's 16-color palette + background.
+
+    Rebuilds ``PALETTE`` in place so every existing Screen picks up the new
+    colors on its next render (no need to re-instantiate anything). The
+    216-color cube and grayscale ramp (indices 16-255) are untouched.
+    """
+    global _CURRENT_THEME, _CURRENT_BG
+    theme = TERMINAL_THEMES.get(name, TERMINAL_THEMES["default"])
+    _CURRENT_THEME, _CURRENT_BG = name, theme[0]
+    sixteen = theme[1]
+    PALETTE[:16] = sixteen
+
+
+def current_bg() -> str:
+    """The terminal background color for the active theme."""
+    return _CURRENT_BG
+
+
+def current_theme() -> str:
+    return _CURRENT_THEME
 
 
 def color_hex(c) -> Optional[str]:

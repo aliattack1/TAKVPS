@@ -11,12 +11,22 @@ from services import processes as PR
 from services.i18n import translate, to_persian_digits
 from .. import theme
 from ..components.common import (
-    empty_state, error_state, skeleton_list, status_pill, toast,
+    ask_ai_about, empty_state, error_state, refreshable, skeleton_list, status_pill, toast,
 )
 from ..context import AppContext
 
 MAX_RENDER = 150
 SORTS = [("cpu", "CPU"), ("mem", "Memory"), ("pid", "PID"), ("name", "Name")]
+
+
+def _ask_ai_proc(ctx, p, _t) -> None:
+    """Build a context-rich prompt about a process and open the AI chat."""
+    ctx_line = (f"{p.name} (PID {p.pid}, user {p.user})\n"
+                f"  command: {p.cmd}\n"
+                f"  CPU {p.cpu:.1f}%, MEM {p.mem:.1f}%, nice {p.nice}, state {p.stat}")
+    ask_ai_about(ctx, f"PID {p.pid}", ctx_line,
+                 prompt_hint=_t("The user selected this process and wants you to explain what it is, "
+                                "whether its resource use is normal, and what to do if it's a problem"))
 
 
 class ProcessesView:
@@ -41,7 +51,8 @@ class ProcessesView:
             ft.Row([ft.Text(self._t("Processes"), size=22, weight=ft.FontWeight.W_600, expand=True),
                     ft.IconButton(ft.Icons.REFRESH, width=44, height=44, tooltip=self._t("Refresh"),
                                   on_click=lambda _: self.page.run_task(self.load))], scroll=ft.ScrollMode.AUTO),
-            self.search, self.seg, self.auto_sw, self.list], expand=True, spacing=theme.SPACE_SM))
+            self.search, self.seg, self.auto_sw,
+            refreshable(self.list, lambda: self.page.run_task(self.load))], expand=True, spacing=theme.SPACE_SM))
         ctx.page_hooks["processes"] = lambda key: self._stop_auto() if key != "processes" else None
         self.render()
 
@@ -125,6 +136,9 @@ class ProcessesView:
                                   on_click=lambda _, s=s: self.page.run_task(self.signal, p, s)) for s in PR.SIGNALS]
         items.append(ft.PopupMenuItem(content=ft.Text(self._t("Change priority (nice)…")), icon=ft.Icons.TUNE,
                                       on_click=lambda _: self.page.run_task(self.renice, p)))
+        items.append(ft.PopupMenuItem(content=ft.Text(self._t("Ask AI about this")),
+                                      icon=ft.Icons.SMART_TOY,
+                                      on_click=lambda _: _ask_ai_proc(self.ctx, p, self._t)))
         # CPU% chip turns warning/error colored above thresholds
         cpu_state = "ok" if p.cpu < 50 else ("warning" if p.cpu < 90 else "error")
         mem_state = "ok" if p.mem < 50 else ("warning" if p.mem < 80 else "error")

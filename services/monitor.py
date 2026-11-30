@@ -97,6 +97,13 @@ class Metrics:
     top_cpu: list[ProcInfo]
     top_mem: list[ProcInfo]
     taken_at: float
+    # User-defined custom metrics: name -> numeric value (parsed from the
+    # command's stdout). Empty when no custom metrics are configured.
+    custom: dict = None     # type: dict[str, float]
+
+    def __post_init__(self):
+        if self.custom is None:
+            self.custom = {}
 
 
 @dataclass
@@ -234,11 +241,13 @@ def _core_key(name: str) -> int:
 class MonitorState:
     """Keeps the previous snapshot and rolling history; turns counters into rates."""
 
-    def __init__(self) -> None:
+    def __init__(self, custom_names: tuple = ()) -> None:
         self.prev: Optional[Snapshot] = None
         self.last: Optional[Metrics] = None
         self.history: dict[str, Deque[float]] = {
             k: deque(maxlen=HISTORY_LEN) for k in ("cpu", "ram", "down", "up")}
+        # One rolling series per user-defined custom metric.
+        self.history.update({n: deque(maxlen=HISTORY_LEN) for n in custom_names})
 
     def reset(self) -> None:
         self.prev = None
@@ -246,7 +255,8 @@ class MonitorState:
         for d in self.history.values():
             d.clear()
 
-    def update(self, snap: Snapshot, now: Optional[float] = None) -> Metrics:
+    def update(self, snap: Snapshot, now: Optional[float] = None,
+               custom: Optional[dict] = None) -> Metrics:
         prev = self.prev
         if prev is not None and snap.uptime_s < prev.uptime_s:
             prev = None                                   # server rebooted: counters restarted
@@ -286,12 +296,24 @@ class MonitorState:
             temp_c=snap.temp_c, mounts=snap.mounts, net=net,
             net_down=sum(v[0] for v in net.values()), net_up=sum(v[1] for v in net.values()),
             disk_read=dr, disk_write=dw, top_cpu=snap.top_cpu, top_mem=snap.top_mem,
-            taken_at=now if now is not None else time.time())
+            taken_at=now if now is not None else time.time(),
+            custom=dict(custom) if custom else {})
         if m.cpu is not None:
             self.history["cpu"].append(m.cpu)
             self.history["ram"].append(m.mem_pct)
             self.history["down"].append(m.net_down)
             self.history["up"].append(m.net_up)
+            # Append custom metric values to their own rolling series.
+            # Lazily create the deque so metrics added in Settings mid-session
+            # get a series without needing an app restart.
+            for name, val in (custom or {}).items():
+                if val is None:
+                    continue
+                dq = self.history.get(name)
+                if dq is None:
+                    dq = deque(maxlen=HISTORY_LEN)
+                    self.history[name] = dq
+                dq.append(val)
         self.prev, self.last = snap, m
         return m
 
@@ -306,10 +328,12 @@ class MonitorPoller:
     def __init__(self, ssh: Any, state: MonitorState, interval: Callable[[], float],
                  on_update: Callable[[Metrics], Any], on_error: Callable[[str], Any],
                  spawn: Callable[[Callable[[], Awaitable]], Any],
-                 min_delay: float = 0.2) -> None:
+                 min_delay: float = 0.2,
+                 custom_metrics: Callable[[], list] = lambda: []) -> None:
         self.ssh, self.state, self.interval = ssh, state, interval
         self.min_delay = min_delay
         self.on_update, self.on_error, self._spawn = on_update, on_error, spawn
+        self.custom_metrics = custom_metrics
         self._active = False
         self._running = False
         self._lock = threading.Lock()
@@ -336,7 +360,27 @@ class MonitorPoller:
         r = await self.ssh.run(MONITOR_CMD, timeout=15)
         if not r.stdout.strip():
             raise RuntimeError(r.stderr.strip() or "Server returned no data")
-        await self._call(self.on_update, self.state.update(parse_snapshot(r.stdout)))
+        # Run user-defined custom metric commands and parse their numeric
+        # stdout. Each runs in its own short-timeout SSH exec so one bad
+        # command can't stall the whole poll.
+        custom: dict[str, float] = {}
+        for cm in self.custom_metrics():
+            name = cm.get("name", "").strip()
+            cmd = cm.get("cmd", "").strip()
+            if not name or not cmd:
+                continue
+            try:
+                cr = await self.ssh.run(cmd, timeout=5)
+                # Take the last numeric token on the last non-empty line —
+                # handles "42", "count: 42", "42 users", etc.
+                import re as _re
+                last_line = (cr.stdout or "").strip().splitlines()[-1] if (cr.stdout or "").strip() else ""
+                nums = _re.findall(r"-?\d+(?:\.\d+)?", last_line)
+                if nums:
+                    custom[name] = float(nums[-1])
+            except Exception:  # noqa: BLE001
+                pass        # a failing custom metric shouldn't break the poll
+        await self._call(self.on_update, self.state.update(parse_snapshot(r.stdout), custom=custom))
 
     async def _loop(self) -> None:
         try:

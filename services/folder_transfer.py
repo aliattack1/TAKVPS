@@ -148,3 +148,96 @@ def truncate_for_display(plan: FolderTransferPlan, max_files: int = 200) -> str:
     else:
         size = f"{plan.total_bytes} B"
     return f"{n} files · {size} · {dirs} folder{'s' if dirs != 1 else ''}"
+
+
+# ---------------------------------------------------------------------------
+# Folder sync (mirror)
+# ---------------------------------------------------------------------------
+@dataclass
+class SyncPlan:
+    """Diff between a local and a remote folder tree.
+
+    Each field is a list of TreeNode (rel + size). ``mirror`` controls whether
+    files that exist on only one side are deleted from the other (True) or
+    left alone (False, the default — one-way merge without deletions).
+    """
+    to_upload: list = field(default_factory=list)      # local-only or size differs → push up
+    to_download: list = field(default_factory=list)    # remote-only or size differs → pull down
+    delete_remote: list = field(default_factory=list)  # local doesn't have → remove from server
+    delete_local: list = field(default_factory=list)   # remote doesn't have → remove locally
+    identical: list = field(default_factory=list)      # same path + same size
+
+    @property
+    def total_changes(self) -> int:
+        return len(self.to_upload) + len(self.to_download) + len(self.delete_remote) + len(self.delete_local)
+
+
+def build_sync_plan(local_root: str, remote_entries: list[TreeNode],
+                    remote_root: str, walk: Optional[callable] = None,
+                    mirror: bool = False) -> SyncPlan:
+    """Compare a local folder with a remote tree and produce a sync plan.
+
+    Files are matched by relative path; a size mismatch counts as "changed"
+    (uploaded — the local copy wins, matching rsync's default without --update).
+    Set ``mirror=True`` to also populate the delete lists (true mirror); with
+    ``mirror=False`` deletions are skipped (one-way merge).
+    """
+    walk = walk or os.walk
+    root = Path(local_root)
+    # Build local index: rel posix path → size.
+    local: dict[str, int] = {}
+    for dirpath, _dirnames, filenames in walk(local_root):
+        for fn in filenames:
+            abs_p = os.path.join(dirpath, fn)
+            rel = _posix(str(Path(abs_p).relative_to(root)))
+            try:
+                local[rel] = os.path.getsize(abs_p)
+            except OSError:
+                local[rel] = 0
+    # Build remote index: rel posix path → size (files only).
+    remote: dict[str, int] = {}
+    for e in remote_entries:
+        if not e.is_dir:
+            remote[e.rel] = e.size
+
+    plan = SyncPlan()
+    all_rels = set(local) | set(remote)
+    for rel in sorted(all_rels):
+        l_size = local.get(rel)
+        r_size = remote.get(rel)
+        if l_size is not None and r_size is not None:
+            if l_size == r_size:
+                plan.identical.append(TreeNode(rel=rel, is_dir=False, size=l_size))
+            else:
+                # Size differs → re-upload (local wins).
+                plan.to_upload.append(TreeNode(rel=rel, is_dir=False, size=l_size))
+        elif l_size is not None:
+            # Local only → upload.
+            plan.to_upload.append(TreeNode(rel=rel, is_dir=False, size=l_size))
+            if mirror:
+                # (local only means remote doesn't have it; nothing to delete remote)
+                pass
+        else:
+            # Remote only → download (or delete remote in mirror mode if you
+            # want local to be the source of truth; here we download so the
+            # local side gains the file, which is the safer default).
+            plan.to_download.append(TreeNode(rel=rel, is_dir=False, size=r_size))
+            if mirror:
+                plan.delete_local.append(TreeNode(rel=rel, is_dir=False, size=r_size))
+    return plan
+
+
+def sync_summary(plan: SyncPlan) -> str:
+    """One-line human summary of a sync plan for the preview dialog."""
+    parts = []
+    if plan.to_upload:
+        parts.append(f"↑ {len(plan.to_upload)} to upload")
+    if plan.to_download:
+        parts.append(f"↓ {len(plan.to_download)} to download")
+    if plan.delete_remote:
+        parts.append(f"✕ {len(plan.delete_remote)} delete on server")
+    if plan.delete_local:
+        parts.append(f"✕ {len(plan.delete_local)} delete locally")
+    if plan.identical:
+        parts.append(f"= {len(plan.identical)} unchanged")
+    return " · ".join(parts) if parts else "No changes — folders are in sync."

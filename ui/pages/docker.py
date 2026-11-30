@@ -9,7 +9,7 @@ from services.i18n import translate
 from services.runner import Step
 from .. import theme
 from ..components.common import (
-    card, empty_state, error_state, loading_state, skeleton_list,
+    card, empty_state, error_state, loading_state, refreshable, skeleton_list,
     status_pill, toast,
 )
 from ..components.installflow import run_install_flow
@@ -59,7 +59,8 @@ class DockerView:
             ft.Row([ft.Text(self._t("Docker"), size=22, weight=ft.FontWeight.W_600, expand=True), self.menu,
                     ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), width=44, height=44,
                                   on_click=lambda _: self.page.run_task(self.refresh))], scroll=ft.ScrollMode.AUTO),
-            self.progress, self.seg, self.list], expand=True, spacing=theme.SPACE_SM))
+            self.progress, self.seg,
+            refreshable(self.list, lambda: self.page.run_task(self.refresh))], expand=True, spacing=theme.SPACE_SM))
         self.render()
 
     # ---- running docker ----

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import time
+import uuid
 from dataclasses import replace
 from typing import Callable, Optional
 from urllib.parse import urlparse
@@ -496,6 +498,10 @@ class ChatView:
                              on_click=lambda _: self.page.run_task(self._preview)),
             ft.PopupMenuItem(content=ft.Text(self._t("Shared context…")), icon=ft.Icons.TUNE,
                              on_click=lambda _: self._context_dialog()),
+            ft.PopupMenuItem(content=ft.Text(self._t("Saved prompts…")), icon=ft.Icons.BOOKMARK,
+                             on_click=lambda _: open_saved_prompts(self.ctl.ctx, self._use_prompt)),
+            ft.PopupMenuItem(content=ft.Text(self._t("Save current prompt")), icon=ft.Icons.BOOKMARK_ADD,
+                             on_click=lambda _: self._save_current_prompt()),
             ft.PopupMenuItem(content=ft.Text(self._t("AI profiles…")), icon=ft.Icons.SMART_TOY,
                              on_click=lambda _: open_profiles(ctl.ctx, self.refresh_profiles)),
             ft.PopupMenuItem(content=ft.Text(self._t("Export chat")), icon=ft.Icons.IOS_SHARE,
@@ -731,6 +737,14 @@ class ChatView:
                 ft.TextButton(self._t("Snippet"), icon=ft.Icons.BOOKMARK_ADD, height=40,
                               on_click=lambda _, c=cmd: ctl.ctx.save_snippet(c))],
                 scroll=ft.ScrollMode.AUTO, spacing=0))
+        else:
+            # Non-command code block (config, JSON, YAML, …): offer to write it
+            # directly to a remote file via SFTP, with a diff preview first.
+            rows.append(ft.Row([
+                ft.FilledTonalButton(self._t("Apply to file…"), icon=ft.Icons.EDIT_NOTE, height=40,
+                                     on_click=lambda _, c=b.content, l=b.lang:
+                                     self._apply_to_file(c, l))],
+                scroll=ft.ScrollMode.AUTO, spacing=0))
         return ft.Container(ft.Column(rows, spacing=4), padding=8, border_radius=8,
                             bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST)
 
@@ -772,6 +786,109 @@ class ChatView:
                 ft.TextField(value=export_text(self.ctl.msgs), multiline=True, min_lines=6, max_lines=10,
                              read_only=True)], tight=True, width=340),
             actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]))
+
+    def _use_prompt(self, body: str) -> None:
+        """Insert a saved prompt's text into the input box (does not auto-send)."""
+        self.input.value = body
+        self.page.pop_dialog()
+        self.page.update()
+
+    def _save_current_prompt(self) -> None:
+        """Save whatever's currently in the input box as a reusable prompt."""
+        body = (self.input.value or "").strip()
+        if not body:
+            from ..components.common import toast
+            toast(self.page, self._t("Type a prompt first, then save it."))
+            return
+        # Pre-fill the editor with the current text so the user just adds a title.
+        open_prompt_editor(self.ctl.ctx, None, body, lambda: None)
+
+    def _apply_to_file(self, new_content: str, lang: str) -> None:
+        """Offer to write a config code block to a remote file via SFTP.
+
+        Shows a path prompt → fetches the current content → unified diff →
+        one-tap Apply writes the new content (keeping the file's perms).
+        """
+        ctx = self.ctl.ctx
+        page = self.page
+        # Guess a sensible path from the language hint.
+        _guess = {
+            "nginx": "/etc/nginx/nginx.conf", "conf": "/etc/nginx/nginx.conf",
+            "yaml": "/etc/docker/compose.yml", "yml": "/etc/docker/compose.yml",
+            "json": "/etc/config.json", "toml": "/etc/config.toml",
+            "ini": "/etc/config.ini", "env": "/etc/environment",
+            "service": "/etc/systemd/system/app.service",
+        }.get((lang or "").lower(), "")
+
+        async def _do(path: str) -> None:
+            try:
+                exists = await ctx.ssh.exists(path)
+                if exists:
+                    data = await ctx.ssh.read_file(path, 512 * 1024)
+                    old = data.decode("utf-8", errors="replace")
+                else:
+                    old = ""   # new file
+            except Exception as e:  # noqa: BLE001
+                from ..components.common import toast
+                toast(page, self._t("Could not read") + f" {path}: {e}", error=True)
+                return
+            import difflib
+            diff = "\n".join(difflib.unified_diff(
+                old.splitlines(keepends=False), new_content.splitlines(keepends=False),
+                fromfile=f"{path} (current)", tofile=f"{path} (new)", lineterm=""))
+            if not diff:
+                from ..components.common import toast
+                toast(page, self._t("No changes — the file already has this content."))
+                return
+            self._show_diff_dialog(path, new_content, diff, exists)
+
+        path_field = ft.TextField(label=self._t("Full path on the server"), value=_guess,
+                                  expand=True, autofocus=True)
+        def _confirm(_):
+            page.pop_dialog()
+            p = (path_field.value or "").strip()
+            if p:
+                page.run_task(_do, p)
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text(self._t("Apply to file")),
+            content=ft.Container(width=360, content=ft.Column([
+                ft.Text(self._t("Write this code block to a remote file. "
+                                "You'll see a diff before anything is written."), size=12, opacity=0.7),
+                path_field], tight=True, spacing=8)),
+            actions=[ft.TextButton(self._t("Cancel"), on_click=lambda _: page.pop_dialog()),
+                     ft.FilledButton(self._t("Preview diff"), on_click=_confirm)]))
+
+    def _show_diff_dialog(self, path: str, new_content: str, diff: str, exists: bool) -> None:
+        """Show the unified diff with an Apply button that writes via SFTP."""
+        ctx = self.ctl.ctx
+        page = self.page
+
+        async def _write(_):
+            page.pop_dialog()
+            try:
+                data = new_content.encode("utf-8")
+                await ctx.ssh.write_file(path, data, keep_perms=True)
+                from ..components.common import toast
+                toast(page, self._t("Wrote") + f" {len(data)} " + self._t("bytes to") + f" {path}")
+            except Exception as e:  # noqa: BLE001
+                from ..components.common import toast
+                toast(page, self._t("Write failed") + f": {e}", error=True)
+
+        page.show_dialog(ft.AlertDialog(
+            modal=True, scrollable=True,
+            title=ft.Text(self._t("Preview changes") + f" — {path}"),
+            content=ft.Container(width=520, height=380, content=ft.Column([
+                ft.Text((self._t("New file") if not exists else self._t("Existing file"))
+                        + f" · {len(new_content.splitlines())} " + self._t("lines"),
+                        size=11, opacity=0.6),
+                ft.Container(content=ft.Text(diff, font_family="monospace", size=10,
+                                             selectable=True),
+                             expand=True, padding=8, border_radius=6,
+                             bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST),
+            ], spacing=6)),
+            actions=[ft.TextButton(self._t("Cancel"), on_click=lambda _: page.pop_dialog()),
+                     ft.FilledButton(self._t("Apply"), icon=ft.Icons.CHECK, on_click=_write)]))
 
     def _context_dialog(self) -> None:
         c = self.ctl.s.ai_context
@@ -952,6 +1069,120 @@ def open_profile_editor(ctx: AppContext, existing: Optional[AIProfile], done: Ca
                  ft.FilledButton(_t("Save"), on_click=save)]))
 
 
+def open_saved_prompts(ctx: AppContext, on_use: Optional[Callable[[str], None]] = None) -> None:
+    """List saved prompts; tap one to insert it into the chat input."""
+    page = ctx.page
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    items = ctx.ai_prompts.list()
+
+    def build_row(p):
+        def use(_):
+            if on_use:
+                on_use(p.body)
+        def edit(_):
+            page.pop_dialog()
+            open_prompt_editor(ctx, p, p.body, lambda: None)
+        def delete(_):
+            ctx.ai_prompts.delete(p.id)
+            page.pop_dialog()
+            open_saved_prompts(ctx, on_use)
+        return ft.Container(
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH, border_radius=theme.RADIUS,
+            padding=theme.SPACE, ink=True, on_click=use,
+            content=ft.Row([
+                ft.Column([ft.Text(p.title, weight=ft.FontWeight.W_600, max_lines=1,
+                                   overflow=ft.TextOverflow.ELLIPSIS),
+                           ft.Text(p.body, size=11, opacity=0.7, max_lines=2,
+                                   overflow=ft.TextOverflow.ELLIPSIS)], expand=True, spacing=2),
+                ft.IconButton(ft.Icons.EDIT, tooltip=_t("Edit"), width=36, height=36, on_click=edit),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=_t("Delete"), width=36, height=36, on_click=delete),
+            ], spacing=4))
+
+    col = ft.Column([ft.Text(_t("No saved prompts yet. Type a prompt in the chat and choose "
+                                "“Save current prompt” from the menu."), size=12, opacity=0.6)] if not items
+                    else [build_row(p) for p in items], spacing=6, scroll=ft.ScrollMode.AUTO,
+                    expand=True)
+    page.show_dialog(ft.AlertDialog(
+        modal=True, scrollable=True,
+        title=ft.Row([ft.Text(_t("Saved prompts"), size=18, weight=ft.FontWeight.W_600, expand=True),
+                      ft.IconButton(ft.Icons.ADD, tooltip=_t("New"), width=36, height=36,
+                                    on_click=lambda _: (page.pop_dialog(),
+                                                        open_prompt_editor(ctx, None, "", lambda: None)))]),
+        content=ft.Container(width=400, height=360, content=col),
+        actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
+
+
+def open_prompt_editor(ctx: AppContext, existing: Optional["SavedPrompt"], body: str,
+                       done: Callable[[], None]) -> None:
+    """Create or edit a saved prompt."""
+    from storage.ai_prompts import SavedPrompt
+    page = ctx.page
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    title = ft.TextField(label=_t("Title"), value=existing.title if existing else "",
+                         hint_text=_t("e.g. Audit my firewall"), autofocus=True)
+    body_f = ft.TextField(label=_t("Prompt"), value=body or (existing.body if existing else ""),
+                          multiline=True, min_lines=3, max_lines=6)
+    mode_f = ft.TextField(label=_t("Mode (optional)"), value=existing.mode if existing else "",
+                          hint_text="suggest / act", width=160)
+
+    def save(_):
+        t = (title.value or "").strip()
+        b = (body_f.value or "").strip()
+        if not t or not b:
+            from ..components.common import toast
+            toast(page, _t("Title and prompt body are required."), error=True)
+            return
+        ctx.ai_prompts.save(SavedPrompt(
+            title=t, body=b, mode=(mode_f.value or "").strip(),
+            id=existing.id if existing else uuid.uuid4().hex[:10],
+            created_at=existing.created_at if existing else time.time()))
+        page.pop_dialog()
+        done()
+
+    page.show_dialog(ft.AlertDialog(
+        modal=True, scrollable=True,
+        title=ft.Text(_t("Edit prompt") if existing else _t("New prompt")),
+        content=ft.Container(width=380, content=ft.Column([title, body_f, mode_f], tight=True, spacing=8)),
+        actions=[ft.TextButton(_t("Cancel"), on_click=lambda _: page.pop_dialog()),
+                 ft.FilledButton(_t("Save"), on_click=save)]))
+
+
+async def _show_ai_tour(ctx: AppContext) -> None:
+    """First-run onboarding for the AI page — 3 quick tips, shown once."""
+    await asyncio.sleep(0.4)     # let the chat page render first
+    page = ctx.page
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    tips = [
+        (ft.Icons.TUNE, _t("Pick a profile"),
+         _t("Choose an AI provider and model from the dropdown at the top. Add your API key in "
+            "“AI profiles…” from the menu if you haven't yet.")),
+        (ft.Icons.VISIBILITY, _t("Control what's shared"),
+         _t("The AI sees context about your server (OS, services, recent commands). Tap "
+            "“What will be sent?” in the menu to preview and trim exactly what it receives.")),
+        (ft.Icons.BOOKMARK, _t("Save prompts you reuse"),
+         _t("Type a question, then use “Save current prompt” to pin it. Find your saved prompts "
+            "in “Saved prompts…” from the menu — handy for “Audit my firewall” or "
+            "“Find what's eating disk”.")),
+    ]
+    page.show_dialog(ft.AlertDialog(
+        modal=True,
+        title=ft.Row([ft.Icon(ft.Icons.SMART_TOY, color=ft.Colors.PRIMARY),
+                      ft.Text(_t("AI assistant"), size=18, weight=ft.FontWeight.W_600)]),
+        content=ft.Container(width=380, content=ft.Column(
+            [ft.Column([ft.Row([ft.Icon(ic, color=ft.Colors.PRIMARY, size=20),
+                                ft.Text(title, weight=ft.FontWeight.W_600)], spacing=8),
+                        ft.Text(body, size=12, opacity=0.8)], spacing=4) for ic, title, body in tips],
+            spacing=14, tight=True)),
+        actions=[ft.FilledButton(_t("Got it"), on_click=lambda _: (
+            setattr(ctx.store.data, "ai_tour_done", True),
+            ctx.store.save(),
+            page.pop_dialog()))]))
+    page.update()
+
+
 def chat_page(ctx: AppContext) -> ft.Control:
     """Full-page AI assistant.
 
@@ -966,9 +1197,11 @@ def chat_page(ctx: AppContext) -> ft.Control:
     ``on_close=None`` → nothing to dismiss (it's a page, not a dialog).
     """
     view = ctx.chat.build_view(compact=False, on_close=None)
-    # Wrap in a SafeArea + a max-width container so on very wide desktop
-    # screens the chat column doesn't stretch across the whole monitor
-    # (matches the 900px readability cap used by Shell for other pages).
+    # First-run onboarding tour: show 3 quick tips the first time the user
+    # opens the AI page, then mark it done so it never nags again.
+    if not getattr(ctx.store.data, "ai_tour_done", False):
+        ctx.page.run_task(_show_ai_tour, ctx)
+
     return ft.SafeArea(
         expand=True,
         content=ft.Container(

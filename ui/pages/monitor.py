@@ -72,14 +72,20 @@ class MonitorView:
                                            t_val], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
                                    sp.control], spacing=6))
 
+        self.export_btn = ft.IconButton(
+            ft.Icons.IOS_SHARE, tooltip=self._t("Export metrics"), width=36, height=36,
+            on_click=lambda _: self._export())
+
+        self.custom_col = ft.Column(spacing=theme.SPACE, visible=False)
         self.control = ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, expand=True, controls=[
-            ft.Row([self.health_dot, self.health_txt, ft.Container(expand=True), self.status]),
+            ft.Row([self.health_dot, self.health_txt, ft.Container(expand=True), self.status, self.export_btn]),
             card(ft.Row([self.g_cpu.control, self.g_ram.control, self.g_swap.control],
                         alignment=ft.MainAxisAlignment.SPACE_AROUND)),
             spark_card(self._t("CPU history"), self.t_cpu, self.sp_cpu),
             spark_card(self._t("RAM history"), self.t_ram, self.sp_ram),
             spark_card(self._t("Network ↓ download"), self.t_down, self.sp_down),
             spark_card(self._t("Network ↑ upload"), self.t_up, self.sp_up),
+            self.custom_col,
             card(ft.ExpansionTile(title=ft.Text(self._t("Per-core CPU")), controls=[self.cores_col])),
             card(ft.Column([_section(self._t("Disks")), self.disks_col], spacing=8)),
             card(ft.Column([_section(self._t("Network & disk I/O")), self.net_col], spacing=4)),
@@ -102,6 +108,82 @@ class MonitorView:
         self.status.value = text
         if update:
             self.page.update()
+
+    def _export(self) -> None:
+        """Export the current monitor window as CSV + JSON.
+
+        Writes the rolling history (cpu/ram/down/up time series) and the
+        latest snapshot (load, swap, per-core, disks, top procs) to the
+        download dir. Falls back to a copyable text dialog on mobile /
+        when no download dir is set.
+        """
+        import csv as _csv, io as _io, json as _json, time as _time
+        from pathlib import Path
+        from ..components.common import toast
+        m = self.last
+        h = self.ctx.monitor.history
+        # CSV: one row per sample, columns = cpu,ram,down,up
+        csv_buf = _io.StringIO()
+        w = _csv.writer(csv_buf)
+        w.writerow(["sample", "cpu_pct", "ram_pct", "net_down_Bps", "net_up_Bps"])
+        series = list(zip(h["cpu"], h["ram"], h["down"], h["up"]))
+        for i, (c, r, d, u) in enumerate(series):
+            w.writerow([i, f"{c:.1f}", f"{r:.1f}", f"{d:.0f}", f"{u:.0f}"])
+        csv_text = csv_buf.getvalue()
+        # JSON: history + the latest snapshot
+        snap = {}
+        if m:
+            snap = {
+                "taken_at": _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime(m.taken_at)),
+                "cpu_pct": round(m.cpu, 1) if m.cpu is not None else None,
+                "mem_pct": round(m.mem_pct, 1),
+                "mem_used": m.mem_used_kb * 1024,
+                "mem_total": m.mem_total_kb * 1024,
+                "swap_pct": round(m.swap_pct, 1) if m.swap_total_kb else None,
+                "load": list(m.load),
+                "cores": m.cores,
+                "net_down_Bps": round(m.net_down, 0),
+                "net_up_Bps": round(m.net_up, 0),
+                "disk_read_Bps": round(m.disk_read, 0),
+                "disk_write_Bps": round(m.disk_write, 0),
+                "per_core_cpu": [round(c, 1) for c in m.per_core] if m.per_core else [],
+                "top_cpu": [{"pid": p.pid, "user": p.user, "cpu": p.cpu, "mem": p.mem, "cmd": p.cmd}
+                            for p in m.top_cpu],
+                "top_mem": [{"pid": p.pid, "user": p.user, "cpu": p.cpu, "mem": p.mem, "cmd": p.cmd}
+                            for p in m.top_mem],
+            }
+        payload = _json.dumps({
+            "server": self.ctx.active.target if self.ctx.active else "?",
+            "exported_at": _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime()),
+            "history_samples": len(series),
+            "history": {"cpu": [round(c, 1) for c in h["cpu"]],
+                        "ram": [round(r, 1) for r in h["ram"]],
+                        "down": [round(d, 0) for d in h["down"]],
+                        "up": [round(u, 0) for u in h["up"]]},
+            "snapshot": snap,
+        }, indent=2, ensure_ascii=False)
+        dd = getattr(self.ctx.store.data, "download_dir", "") or ""
+        saved = False
+        if dd and Path(dd).exists():
+            ts = _time.strftime("%Y%m%d-%H%M%S")
+            try:
+                Path(dd, f"takvps-metrics-{ts}.csv").write_text(csv_text, "utf-8")
+                Path(dd, f"takvps-metrics-{ts}.json").write_text(payload, "utf-8")
+                toast(self.page, self._t("Exported") + f" {len(series)} " + self._t("samples (CSV + JSON)"))
+                saved = True
+            except OSError:
+                pass
+        if not saved:
+            # Fallback: show JSON in a copyable dialog.
+            self.page.show_dialog(ft.AlertDialog(
+                scrollable=True, modal=True,
+                title=ft.Text(self._t("Export metrics")),
+                content=ft.Container(width=380, content=ft.Column([
+                    ft.Text(self._t("Long-press to select and copy."), size=12, opacity=0.7),
+                    ft.TextField(value=payload[:20000], multiline=True, min_lines=8, max_lines=14,
+                                 read_only=True, text_size=11)])),
+                actions=[ft.TextButton(self._t("Close"),
+                                       on_click=lambda _: self.page.pop_dialog())]))
 
     # ---- main update ----
     def apply(self, m: Optional[Metrics], update: bool = True) -> None:
@@ -128,6 +210,24 @@ class MonitorView:
         self.t_cpu.value = "—" if m.cpu is None else f"{m.cpu:.0f}%"
         self.t_ram.value = f"{m.mem_pct:.0f}%"
         self.t_down.value, self.t_up.value = _rate(m.net_down), _rate(m.net_up)
+
+        # User-defined custom metrics: one spark card per metric. Rebuilt each
+        # tick so newly-added metrics (from Settings) appear without restart.
+        if m.custom:
+            self.custom_col.visible = True
+            self.custom_col.controls = []
+            for name, val in m.custom.items():
+                sp = LineChartSpark(kind="custom", enabled=use_lines)
+                series = list(h.get(name, []))
+                sp.set(series, None, ft.Colors.PRIMARY)
+                val_txt = ft.Text(f"{val:.0f}" if val is not None else "—", size=12)
+                self.custom_col.controls.append(
+                    card(ft.Column([ft.Row([ft.Text(name, size=13, weight=ft.FontWeight.W_600),
+                                            val_txt],
+                                           alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                                    sp.control], spacing=6)))
+        else:
+            self.custom_col.visible = False
 
         self.cores_col.controls = [
             ft.Row([ft.Text(str(i), width=24, size=12),

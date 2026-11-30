@@ -49,6 +49,83 @@ def toast(page: ft.Page, text: str, error: bool = False) -> None:
         ft.Text(text), bgcolor=ft.Colors.ERROR_CONTAINER if error else None))
 
 
+def ask_ai_about(ctx, label: str, context: str, prompt_hint: str = "") -> None:
+    """Show a small 'Ask AI about this' dialog for a list row.
+
+    Builds a context-rich prompt from ``context`` (the row's text / details)
+    and opens the AI chat prefilled. ``label`` is the short title shown in the
+    dialog (e.g. "this service", "PID 1234"). ``prompt_hint`` lets the caller
+    tune the question (e.g. "why is this service failing?").
+
+    This is the shared pattern behind the terminal's long-press → Send-to-AI,
+    now extended to Logs / Processes / Services rows.
+    """
+    page = ctx.page
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    prompt = (prompt_hint or _t("The user selected this row and wants you to explain it "
+                                "and suggest what to do next")) + f":\n\n```\n{context}\n```"
+
+    def _send(_):
+        page.pop_dialog()
+        ctx.open_chat(prompt)
+
+    def _copy(_):
+        page.pop_dialog()
+        page.run_task(_copy_to_clipboard, page, context)
+
+    page.show_dialog(ft.AlertDialog(
+        modal=True,
+        title=ft.Text(_t("Ask AI about") + " " + label),
+        content=ft.Container(width=360, content=ft.Column([
+            ft.Text(context[:600], size=11, font_family="monospace", selectable=True,
+                    max_lines=8, overflow=ft.TextOverflow.ELLIPSIS),
+        ], tight=True, spacing=6)),
+        actions=[ft.TextButton(_t("Copy"), on_click=_copy),
+                 ft.FilledButton(ft.Icons.SMART_TOY, _t("Ask AI"), on_click=_send)]))
+
+
+async def _copy_to_clipboard(page: ft.Page, text: str) -> None:
+    try:
+        page.set_clipboard(text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def refreshable(content: ft.Control, on_refresh) -> ft.RefreshIndicator:
+    """Wrap a ListView / scrollable in a pull-to-refresh indicator.
+
+    ``on_refresh`` should be a no-arg callable that returns a coroutine
+    (the RefreshIndicator spins until the coroutine completes). Use this on
+    list pages (Services, Processes, Docker, …) so the user can pull down to
+    reload instead of hunting for the Refresh icon button.
+    """
+    return ft.RefreshIndicator(content=content, on_refresh=on_refresh)
+
+
+def undo_snackbar(page: ft.Page, message: str, on_undo, undo_label: str = "") -> None:
+    """Show a SnackBar with a 5-second Undo action.
+
+    ``on_undo`` is a no-arg callable run when the user taps Undo. The toast
+    auto-dismisses after 5 seconds (Material 3's "confirm with undo" pattern
+    for destructive actions like delete / stop / clear).
+    """
+    lang = getattr(page, "_takvps_lang", "en")
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    label = undo_label or _t("Undo")
+
+    def _do_undo(_):
+        try:
+            on_undo()
+        except Exception:  # noqa: BLE001
+            pass
+
+    page.show_dialog(ft.SnackBar(
+        ft.Text(message),
+        action=ft.SnackBarAction(label=label, on_click=_do_undo),
+        duration=5000))
+
+
 def toolbar(*controls: ft.Control, expand_title: bool = True) -> ft.Row:
     """A horizontally-scrollable row for page topbars and action bars.
 

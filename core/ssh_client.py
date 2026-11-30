@@ -117,16 +117,30 @@ class SSHClient:
     async def _dial(self, c: Credentials, hops: list) -> asyncssh.SSHClientConnection:
         """Open one hop, first opening its jump host(s) and tunnelling through them."""
         tunnel = None
+        pre_sock = None
         if c.jump:
             tunnel = await self._dial(c.jump, hops)
             hops.append(tunnel)
+        elif c.socks_proxy:
+            # Route this hop through a SOCKS proxy (e.g. for networks that
+            # block direct port 22). We do the SOCKS handshake ourselves
+            # (asyncssh has no built-in SOCKS *client*) and hand the
+            # tunneled socket to asyncssh via its ``sock=`` parameter.
+            from services.socks_proxy import open_through_proxy, SOCKSError
+            try:
+                pre_sock = await open_through_proxy(c.socks_proxy, c.host, c.port)
+            except SOCKSError as e:
+                raise ConnectionError(str(e)) from e
         key = await self._verify_host(c, tunnel)
         kwargs: dict = dict(
             host=c.host, port=c.port, username=c.username, tunnel=tunnel,
             known_hosts=([key], [], []),        # pin exactly the trusted key
-            keepalive_interval=30, keepalive_count_max=3,
+            keepalive_interval=c.keepalive_interval,
+            keepalive_count_max=c.keepalive_count_max,
             login_timeout=20, agent_path=None,
         )
+        if pre_sock is not None:
+            kwargs["sock"] = pre_sock
         if c.private_key:
             kwargs["client_keys"] = [asyncssh.import_private_key(
                 c.private_key, passphrase=c.passphrase)]
