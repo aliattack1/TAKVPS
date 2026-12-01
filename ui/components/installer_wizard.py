@@ -191,7 +191,7 @@ class InstallerWizard:
             cols.append(ft.Text(self._t("No matches."), opacity=0.7))
         for cat, entries in groups.items():
             cols.append(ft.Text(cat, size=13, weight=ft.FontWeight.W_600, opacity=0.7))
-            cols.append(self._catalog_grid(entries))
+            cols.extend(self._catalog_rows(entries))
         self.body.controls = cols
         self._safe_update()
 
@@ -201,47 +201,70 @@ class InstallerWizard:
         except Exception:  # noqa: BLE001
             pass
 
-    def _catalog_grid(self, entries: list[CatalogEntry]) -> ft.Row:
-        """A responsive wrap of fixed-width catalog tiles.
+    def _cols(self) -> int:
+        """How many catalog tiles fit per row, from the available width."""
+        pw = self.page.width or 360
+        content = max(280, pw - 2 * theme.SPACE)   # page padding both sides
+        return max(1, int((content + theme.SPACE) // (140 + theme.SPACE)))
 
-        Uses Row(wrap=True) — NOT GridView — because GridView inherits from
-        ScrollableControl (it is itself scrollable). Nesting a GridView
-        inside the body ListView (also scrollable) leaves the inner GridView
-        with no bounded viewport height, so it rendered as a gray blank
-        oversized box — the reported bug. Row is non-scrollable: it computes
-        its own intrinsic height from how many wrap-lines the tiles form,
-        and wraps based on the available width (2 per row on a phone, 4+ on
-        a tablet). Fixed-width tiles (155dp) keep the grid aligned.
-        """
-        tiles: list[ft.Control] = []
-        for e in entries:
-            tiles.append(ft.Container(
-                width=155,
-                border_radius=theme.RADIUS,
-                padding=theme.SPACE,
-                ink=True,
-                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-                on_click=lambda _, e=e: self._open_detail(e),
-                content=ft.Column([
-                    ft.Row([
-                        ft.Icon(e.icon or ft.Icons.APPS, size=22, color=ft.Colors.PRIMARY),
-                        ft.Text(e.name, weight=ft.FontWeight.W_600, expand=True,
-                                max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                    ], spacing=6),
-                    ft.Text(e.description, size=11, opacity=0.7, max_lines=3,
-                            overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Container(height=2),
-                    ft.Container(padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-                                 border_radius=theme.RADIUS_PILL,
-                                 bgcolor=ft.Colors.SECONDARY_CONTAINER,
-                                 content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
-                                                 color=ft.Colors.ON_SECONDARY_CONTAINER)),
-                ], spacing=4),
-            ))
-        return ft.Row(
-            controls=tiles, wrap=True,
-            spacing=theme.SPACE, run_spacing=theme.SPACE,
+    def _tile(self, e: CatalogEntry) -> ft.Control:
+        """One catalog card. expand=True so it fills its grid slot."""
+        return ft.Container(
+            expand=True,
+            border_radius=theme.RADIUS,
+            padding=theme.SPACE,
+            ink=True,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+            on_click=lambda _, e=e: self._open_detail(e),
+            content=ft.Column([
+                ft.Row([
+                    ft.Icon(e.icon or ft.Icons.APPS, size=22, color=ft.Colors.PRIMARY),
+                    ft.Text(e.name, weight=ft.FontWeight.W_600, expand=True,
+                            max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                ], spacing=6),
+                ft.Text(e.description, size=11, opacity=0.7, max_lines=3,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Container(height=2),
+                ft.Container(padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                             border_radius=theme.RADIUS_PILL,
+                             bgcolor=ft.Colors.SECONDARY_CONTAINER,
+                             content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
+                                             color=ft.Colors.ON_SECONDARY_CONTAINER)),
+            ], spacing=4),
         )
+
+    def _catalog_rows(self, entries: list[CatalogEntry]) -> list[ft.Control]:
+        """Catalog tiles laid out as a deterministic multi-column grid.
+
+        Each row is a NON-WRAP Row of N expand=True tiles (N from page
+        width), appended directly to the body ListView. This is the proven
+        codebase pattern (packages.py / connections.py put full-width Rows
+        of expand=True children directly in a ListView).
+
+        It avoids the two earlier failed approaches, both grounded in the
+        Flet docs (https://flet.dev/docs/controls/gridview, /controls/row):
+          - GridView inherits ScrollableControl -> nesting it in the body
+            ListView left it with no bounded viewport height -> gray box.
+          - Row also inherits ScrollableControl, and the official wrap
+            example sets an explicit width=page.width with intrinsic_height
+            defaulting False and the docs silent on self-sizing in an
+            unbounded parent -> Row(wrap=True) with no width collapsed to
+            zero height -> catalog invisible -> empty ListView = gray box.
+        Non-wrap Rows of expand=True tiles are deterministic: tiles always
+        fill their slot, never overflow, and each Row renders at the natural
+        height of its tallest tile.
+        """
+        n = self._cols()
+        rows: list[ft.Control] = []
+        for i in range(0, len(entries), n):
+            chunk = entries[i:i + n]
+            tiles: list[ft.Control] = [self._tile(e) for e in chunk]
+            # Pad partial rows with invisible spacers so a lone trailing
+            # tile keeps its slot width instead of stretching full-width.
+            while len(tiles) < n:
+                tiles.append(ft.Container(expand=True))
+            rows.append(ft.Row(tiles, spacing=theme.SPACE))
+        return rows
 
     def _instance_card(self, inst: Instance) -> ft.Control:
         entry = self.module.by_id(inst.catalog_id)

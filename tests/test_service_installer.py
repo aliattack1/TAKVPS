@@ -341,16 +341,32 @@ def test_wizard_constructs_and_renders_connected(tool_id, title, catalog, module
     w, ctx = _build_wizard(tool_id, title, catalog, module)
     w.render()
     # The body should have at least: a "Your instances" hint + a "Browse
-    # catalog" header + a category header + a Row(wrap=True) per category.
+    # catalog" header + a category header + a grid (non-wrap Rows of
+    # expand=True tiles) per category.
     assert len(w.body.controls) > 0
-    # Find all catalog grids in the body — their combined tiles should cover
-    # every catalog entry (since the search box is empty). The grid is a
-    # Row(wrap=True) of fixed-width tiles (NOT a GridView — GridView is a
-    # ScrollableControl and can't be nested inside the body ListView).
+    # Count catalog tiles: every CatalogEntry renders as a Container with
+    # on_click (opens the detail dialog). Walk the body recursively. The
+    # grid is now deterministic non-wrap Rows of expand=True tiles appended
+    # directly to the ListView (the proven packages.py/connections.py
+    # pattern) — NOT a GridView (ScrollableControl, can't nest in ListView)
+    # and NOT a Row(wrap=True) (also ScrollableControl; without an explicit
+    # width it collapsed to zero height in the ListView).
     import flet as ft
-    grids = [c for c in w.body.controls
-             if isinstance(c, ft.Row) and getattr(c, "wrap", False)]
-    tile_count = sum(len(g.controls) for g in grids)
+
+    def _count_tiles(ctrl: ft.Control) -> int:
+        # A catalog tile is a Container with on_click set.
+        if isinstance(ctrl, ft.Container) and ctrl.on_click:
+            return 1
+        n = 0
+        children = getattr(ctrl, "controls", None) or getattr(ctrl, "content", None)
+        if isinstance(children, list):
+            for ch in children:
+                n += _count_tiles(ch)
+        elif children is not None:
+            n += _count_tiles(children)
+        return n
+
+    tile_count = sum(_count_tiles(c) for c in w.body.controls)
     assert tile_count == len(catalog), (
         f"{tool_id}: expected {len(catalog)} catalog tiles, got {tile_count}")
 
@@ -392,9 +408,20 @@ def test_wizard_search_filters_catalog():
     w.search.value = "nextcloud"
     w.render()
     import flet as ft
-    grids = [c for c in w.body.controls
-             if isinstance(c, ft.Row) and getattr(c, "wrap", False)]
-    tile_count = sum(len(g.controls) for g in grids)
+
+    def _count_tiles(ctrl: ft.Control) -> int:
+        if isinstance(ctrl, ft.Container) and ctrl.on_click:
+            return 1
+        n = 0
+        children = getattr(ctrl, "controls", None) or getattr(ctrl, "content", None)
+        if isinstance(children, list):
+            for ch in children:
+                n += _count_tiles(ch)
+        elif children is not None:
+            n += _count_tiles(children)
+        return n
+
+    tile_count = sum(_count_tiles(c) for c in w.body.controls)
     # "nextcloud" matches the Nextcloud entry (and maybe a few others by
     # description), but should be far fewer than the full 82.
     assert 1 <= tile_count <= 5
