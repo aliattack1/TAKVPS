@@ -55,6 +55,31 @@ def _hw_badge(entry: CatalogEntry) -> str:
     return f"RAM {_fmt_ram(entry.ram_mb)} · Disk {_fmt_disk(entry.disk_mb)} · CPU {entry.cpu_cores:g}"
 
 
+def _icon(name, **kw) -> ft.Icon:
+    """Build an ft.Icon from a catalog entry's icon, which is stored as a
+    STRING name (e.g. 'GRID_GOLDENRATIO', 'GRASS').
+
+    Flet 1.x's ft.Icon requires the ft.Icons ENUM member. Passing the raw
+    string does NOT raise — it renders a giant gray blank block that expands
+    to fill its parent. That was the actual "gray blank oversized element"
+    bug: every catalog tile's icon, the detail-dialog body's header icon,
+    and the instance-card icon were all string icons, so each rendered as a
+    huge gray rectangle swallowing the rest of the card/dialog (confirmed by
+    rendering ft.Icon('GRID_GOLDENRATIO') vs ft.Icon(ft.Icons.GRID_GOLDENRATIO)
+    — only the enum renders; the string fills the screen with gray).
+
+    Resolve the name to the enum, falling back to APPS for empty/unknown
+    names. Enums passed through unchanged (the wizard's own `icon` arg).
+    """
+    if not name:
+        ic = ft.Icons.APPS
+    elif isinstance(name, str):
+        ic = getattr(ft.Icons, name, ft.Icons.APPS)
+    else:                                   # already an Icons enum member
+        ic = name
+    return ft.Icon(ic, **kw)
+
+
 class InstallerWizard:
     """Reusable catalog browser + installer + instance manager."""
 
@@ -88,8 +113,14 @@ class InstallerWizard:
         self._t = lambda s: translate(s, self._lang)  # noqa: E731
         self._t = self._t
         self.store = InstanceStore()
+        # NOTE: no expand=True on the search field. In the Column below, a
+        # TextField with expand=True expands along the Column's MAIN axis
+        # (vertical) -> a tall search box eating half the screen and leaving
+        # a big white gap above the catalog. A TextField already fills the
+        # Column's cross-axis (full width) without expand; leave it single-
+        # line and let the body ListView take all remaining vertical space.
         self.search = ft.TextField(
-            label=self._t("Search"), prefix_icon=ft.Icons.SEARCH, expand=True,
+            label=self._t("Search"), prefix_icon=ft.Icons.SEARCH,
             on_change=lambda _: self.render(),
             border_radius=theme.RADIUS_MD,
         )
@@ -167,7 +198,7 @@ class InstallerWizard:
             cols.append(ft.Container(
                 padding=ft.Padding.symmetric(horizontal=theme.SPACE_SM, vertical=theme.SPACE_SM),
                 content=ft.Row([
-                    ft.Icon(self.icon, size=18, opacity=0.5,
+                    _icon(self.icon, size=18, opacity=0.5,
                             color=ft.Colors.ON_SURFACE_VARIANT),
                     ft.Text(self._t("Nothing installed yet — pick from the catalog below."),
                             size=12, opacity=0.7, expand=True),
@@ -201,70 +232,56 @@ class InstallerWizard:
         except Exception:  # noqa: BLE001
             pass
 
-    def _cols(self) -> int:
-        """How many catalog tiles fit per row, from the available width."""
-        pw = self.page.width or 360
-        content = max(280, pw - 2 * theme.SPACE)   # page padding both sides
-        return max(1, int((content + theme.SPACE) // (140 + theme.SPACE)))
-
     def _tile(self, e: CatalogEntry) -> ft.Control:
-        """One catalog card. expand=True so it fills its grid slot."""
+        """One full-width catalog card — a direct ListView child.
+
+        Proven pattern (packages.py:266, connections.py:133): a Container
+        with NO expand and NO width fills the ListView's cross-axis (width)
+        and sizes to its content's natural height. expand=True is used ONLY
+        on the inner name/description Column (horizontal fill inside a
+        bounded-width Row) — NEVER on the card itself.
+
+        Putting expand=True on a DIRECT ListView child makes it expand into
+        the ListView's unbounded scroll axis: the card balloons to ~320px
+        tall and its content fails to paint — the solid gray blank block
+        visible in the screenshot. Same root cause as the detail-dialog bug
+        (a scrollable nested in a scrollable gets unbounded height).
+
+        This is a single-column list (one card per row) — deliberately NOT a
+        2-column grid. GridView and Row(wrap=True) both failed (both inherit
+        ScrollableControl and collapse/balloon when nested in the ListView),
+        and a 2-col Row of expand=True tiles balloons the tiles too. A flat
+        list of full-width cards is the one pattern already proven in this
+        app, so it is the one used here.
+        """
         return ft.Container(
-            expand=True,
             border_radius=theme.RADIUS,
             padding=theme.SPACE,
             ink=True,
             bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
             on_click=lambda _, e=e: self._open_detail(e),
-            content=ft.Column([
-                ft.Row([
-                    ft.Icon(e.icon or ft.Icons.APPS, size=22, color=ft.Colors.PRIMARY),
-                    ft.Text(e.name, weight=ft.FontWeight.W_600, expand=True,
-                            max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                ], spacing=6),
-                ft.Text(e.description, size=11, opacity=0.7, max_lines=3,
-                        overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Container(height=2),
-                ft.Container(padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-                             border_radius=theme.RADIUS_PILL,
-                             bgcolor=ft.Colors.SECONDARY_CONTAINER,
-                             content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
-                                             color=ft.Colors.ON_SECONDARY_CONTAINER)),
-            ], spacing=4),
+            content=ft.Row([
+                _icon(e.icon, size=28, color=ft.Colors.PRIMARY),
+                ft.Column([
+                    ft.Text(e.name, weight=ft.FontWeight.W_600, max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(e.description, size=11, opacity=0.7, max_lines=2,
+                            overflow=ft.TextOverflow.ELLIPSIS),
+                ], spacing=2, expand=True),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                    border_radius=theme.RADIUS_PILL,
+                    bgcolor=ft.Colors.SECONDARY_CONTAINER,
+                    content=ft.Text(_hw_badge(e), size=10, weight=ft.FontWeight.W_500,
+                                    color=ft.Colors.ON_SECONDARY_CONTAINER),
+                ),
+            ], spacing=10),
         )
 
     def _catalog_rows(self, entries: list[CatalogEntry]) -> list[ft.Control]:
-        """Catalog tiles laid out as a deterministic multi-column grid.
-
-        Each row is a NON-WRAP Row of N expand=True tiles (N from page
-        width), appended directly to the body ListView. This is the proven
-        codebase pattern (packages.py / connections.py put full-width Rows
-        of expand=True children directly in a ListView).
-
-        It avoids the two earlier failed approaches, both grounded in the
-        Flet docs (https://flet.dev/docs/controls/gridview, /controls/row):
-          - GridView inherits ScrollableControl -> nesting it in the body
-            ListView left it with no bounded viewport height -> gray box.
-          - Row also inherits ScrollableControl, and the official wrap
-            example sets an explicit width=page.width with intrinsic_height
-            defaulting False and the docs silent on self-sizing in an
-            unbounded parent -> Row(wrap=True) with no width collapsed to
-            zero height -> catalog invisible -> empty ListView = gray box.
-        Non-wrap Rows of expand=True tiles are deterministic: tiles always
-        fill their slot, never overflow, and each Row renders at the natural
-        height of its tallest tile.
-        """
-        n = self._cols()
-        rows: list[ft.Control] = []
-        for i in range(0, len(entries), n):
-            chunk = entries[i:i + n]
-            tiles: list[ft.Control] = [self._tile(e) for e in chunk]
-            # Pad partial rows with invisible spacers so a lone trailing
-            # tile keeps its slot width instead of stretching full-width.
-            while len(tiles) < n:
-                tiles.append(ft.Container(expand=True))
-            rows.append(ft.Row(tiles, spacing=theme.SPACE))
-        return rows
+        """Catalog tiles as full-width cards, one per row (direct ListView
+        children). See _tile for why this is a flat list, not a grid."""
+        return [self._tile(e) for e in entries]
 
     def _instance_card(self, inst: Instance) -> ft.Control:
         entry = self.module.by_id(inst.catalog_id)
@@ -279,7 +296,7 @@ class InstallerWizard:
                            state="ok" if running else ("muted" if not status else "warning"))
         body = ft.Column([
             ft.Row([
-                ft.Icon(entry.icon if entry else ft.Icons.APPS, color=ft.Colors.PRIMARY, size=22),
+                _icon(entry.icon if entry else None, color=ft.Colors.PRIMARY, size=22),
                 ft.Column([
                     ft.Text(name, weight=ft.FontWeight.W_600, max_lines=1,
                             overflow=ft.TextOverflow.ELLIPSIS),
@@ -353,7 +370,7 @@ class InstallerWizard:
 
         body = ft.Column([
             ft.Row([
-                ft.Icon(entry.icon or ft.Icons.APPS, size=32, color=ft.Colors.PRIMARY),
+                _icon(entry.icon, size=32, color=ft.Colors.PRIMARY),
                 ft.Text(entry.name, size=18, weight=ft.FontWeight.W_700, expand=True),
             ], spacing=10),
             ft.Text(entry.long_description, size=12, selectable=True),
@@ -373,7 +390,16 @@ class InstallerWizard:
             ft.Container(height=4),
             ft.Text(entry.notes, size=11, selectable=True, color=ft.Colors.ON_SURFACE_VARIANT)
             if entry.notes else ft.Container(),
-        ], spacing=8, tight=True, scroll=ft.ScrollMode.AUTO)
+        ], spacing=8, tight=True)
+        # Do NOT add `scroll=` to this Column. The AlertDialog below is
+        # scrollable=True, so its content slot is a SingleChildScrollView
+        # that gives this Column UNBOUNDED height. A Column(scroll=AUTO)
+        # inside an unbounded-height parent cannot determine its viewport and
+        # renders as a tall empty gray box — the "gray blank oversized
+        # element" in the detail dialog (the screenshot showed the title
+        # "Mindustry" + Close/Install buttons rendered fine, but the body —
+        # long description, hardware table, ports, notes — was a solid
+        # ~1100px gray rectangle). Let the dialog itself scroll the content.
 
         dlg = ft.AlertDialog(
             title=ft.Text(entry.name, size=16, weight=ft.FontWeight.W_600),
