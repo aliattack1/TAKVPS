@@ -59,7 +59,11 @@ async def main(page: ft.Page):
     # Render in connected state (skip load() to avoid async SSH stubs).
     w.render()
     page.add(w.control)
+    # Auto-open the detail dialog for the first catalog entry to verify the
+    # dialog body (Screenshot 1 bug) renders content, not a gray block.
+    w._open_detail(game_servers.CATALOG[0])
+    page.update()
 
 
 ft.run(main, view=ft.AppView.FLET_APP_WEB, host="127.0.0.1",
-        port=8732, no_cdn=True)
+        port=8738, no_cdn=True)
