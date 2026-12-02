@@ -39,6 +39,58 @@ TOOLS = ("game_servers", "selfhosted", "mail", "static_sites")
 
 
 @dataclass
+class ConfigField:
+    """One editable setting inside a config file (e.g. the server name).
+
+    Rendered as a form field in the instance manager's Config tab. `key` is
+    the literal key in the file (e.g. ``server-name`` in server.properties);
+    `kind` picks the widget (text | int | bool | select | password).
+    """
+    key: str
+    label: str
+    kind: str = "text"            # text | int | bool | select | password
+    default: str = ""
+    options: list[str] = field(default_factory=list)   # for kind="select"
+    help: str = ""
+
+
+@dataclass
+class ConfigFile:
+    """A config file the user can edit through a form AND/OR the raw editor.
+
+    `path` is absolute or relative to the instance install_path (the wizard
+    joins it with inst.install_path when it does not start with '/').
+    `format` is how the form reads/writes it:
+      - "properties": ``key=value`` lines, ``#`` comments (Minecraft
+        server.properties, Mindustry config.properties, Minetest minetest.conf).
+      - "json": a single JSON object (Factorio server-settings.json).
+      - "raw": no form — only an "Open in editor" button is shown.
+    """
+    path: str
+    label: str
+    format: str = "properties"    # properties | json | raw
+    fields: list[ConfigField] = field(default_factory=list)
+    sudo_write: bool = False      # root-owned config (e.g. /etc/minetest/...)
+    help: str = ""                # shown under the label (e.g. for raw tabs)
+
+
+@dataclass
+class ContentDir:
+    """A drop folder for add-ons: mods, maps, plugins, resource packs, saves.
+
+    `path` is relative to the instance install_path (e.g. "mods", "plugins",
+    "resourcepacks", "saves", "config/mods"). `exts` are the accepted file
+    extensions for uploads (e.g. [".jar"], [".zip"], [".msav"]); an empty list
+    means accept anything.
+    """
+    kind: str                     # "mods" | "maps" | "plugins" | "resourcepacks" | "saves" | "addons"
+    label: str                    # "Mods", "Maps", ...
+    path: str                     # relative to install_path
+    exts: list[str] = field(default_factory=list)
+    help: str = ""
+
+
+@dataclass
 class CatalogEntry:
     """One installable thing (a game, an app, a mail stack, a site generator)."""
     id: str                          # "mindustry", "nextcloud", "mailcow", "hugo"
@@ -54,17 +106,20 @@ class CatalogEntry:
     # Networking.
     ports: list[int] = field(default_factory=list)
     port_notes: dict[str, str] = field(default_factory=dict)   # "6567/tcp" -> "Game traffic"
+    port_fallback: bool = False      # if the default port is busy, auto-pick a free one
     # Metadata for the detail card.
     homepage: str = ""
     license: str = ""                # "GPLv3", "MIT", "Minecraft EULA", ...
     install_method: str = "binary"   # binary | docker | java-jar | python | apt | git
     install_steps: list[Step] = field(default_factory=list)
-    # Lifecycle commands. `{path}` and `{name}` are substituted at install time.
+    # Lifecycle commands. `{path}`, `{name}`, `{id}`, `{port}` are substituted at runtime.
     start_cmd: str = ""
     stop_cmd: str = ""
     status_cmd: str = ""
     logs_cmd: str = ""
-    config_files: list[str] = field(default_factory=list)       # paths to edit
+    config_files: list[str] = field(default_factory=list)       # raw paths (Open-in-editor buttons)
+    config_tabs: list[ConfigFile] = field(default_factory=list) # rich form-backed config tabs
+    content_dirs: list[ContentDir] = field(default_factory=list) # mods / maps / plugins / saves folders
     notes: str = ""                  # extra warnings / setup tips
     # Tags for filtering the catalog (e.g. "official", "lightweight", "mods").
     tags: list[str] = field(default_factory=list)
@@ -250,8 +305,80 @@ def parse_status(stdout: str) -> dict:
 
 
 def substitute(cmd: str, inst: Instance) -> str:
-    """Replace {path}, {name}, {id} placeholders in a lifecycle command."""
+    """Replace {path}, {name}, {id}, {port}, {config} placeholders.
+
+    `{port}` resolves to the instance's primary port (inst.ports[0]) — the
+    actually-chosen port when port_fallback picked a non-default one — so
+    lifecycle commands and config writes use the real listening port.
+    """
+    port = inst.ports[0] if inst.ports else ""
     return (cmd.replace("{path}", inst.install_path)
             .replace("{name}", inst.name)
             .replace("{id}", inst.id)
+            .replace("{port}", str(port))
             .replace("{config}", json.dumps(inst.config)))
+
+
+# ---------------------------------------------------------------------------
+# Config file read/write helpers (pure — no SSH; operate on the file text).
+# Used by the instance manager's Config tab to render a form and save it back.
+# ---------------------------------------------------------------------------
+
+def parse_properties(text: str) -> dict:
+    """Parse a ``key=value`` properties file (Minecraft server.properties,
+    Mindustry config.properties, Minetest minetest.conf). ``#`` and ``;``
+    comments and blank lines are skipped. Returns an ordered dict."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith(";"):
+            continue
+        if "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        out[k.strip()] = v.strip()
+    return out
+
+
+def update_properties(text: str, updates: dict) -> str:
+    """Rewrite a properties file's text with `updates` (key -> value).
+
+    Existing keys are updated in place (comments and order preserved); keys
+    that are not already present are appended. Returns the new file text.
+    """
+    if not updates:
+        return text
+    keys = set(updates)
+    lines = text.splitlines() if text else []
+    seen: set[str] = set()
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith(";") or "=" not in line:
+            continue
+        k = line.partition("=")[0].strip()
+        if k in updates:
+            lines[i] = f"{k}={updates[k]}"
+            seen.add(k)
+    for k, v in updates.items():
+        if k not in seen:
+            lines.append(f"{k}={v}")
+    return "\n".join(lines) + ("\n" if text and not text.endswith("\n") else "")
+
+
+def update_json_config(text: str, updates: dict) -> str:
+    """Update top-level keys in a JSON config file's text. Returns indented JSON."""
+    try:
+        obj = json.loads(text) if text.strip() else {}
+    except json.JSONDecodeError:
+        obj = {}
+    if not isinstance(obj, dict):
+        obj = {}
+    obj.update(updates)
+    return json.dumps(obj, indent=2)
+
+
+def apply_config_updates(text: str, fmt: str, updates: dict) -> str:
+    """Dispatch to update_properties / update_json_config by format."""
+    if fmt == "json":
+        return update_json_config(text, updates)
+    return update_properties(text, updates)

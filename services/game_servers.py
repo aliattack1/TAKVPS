@@ -19,7 +19,8 @@ from __future__ import annotations
 import shlex
 
 from services.runner import Step
-from services.service_installer import (CatalogEntry, download_cmd, mkdir_cmd,
+from services.service_installer import (CatalogEntry, ConfigField, ConfigFile,
+                                        ContentDir, download_cmd, mkdir_cmd,
                                         open_ports_cmd, systemd_unit)
 
 # Default install root for game servers on the box.
@@ -134,21 +135,59 @@ CATALOG: list[CatalogEntry] = [
         port_notes={"6567/tcp": "Game + custom UDP traffic", "6567/udp": "Game packet stream"},
         homepage="https://mindustrygame.github.io",
         license="GPLv3",
+        port_fallback=True,
         install_method="java-jar",
-        install_steps=_java_jar_steps(
-            "mindustry",
-            jar_url="https://github.com/Anuken/Mindustry/releases/download/v146/server-release.jar",
-            jar_file="server.jar",
-            jvm_args="-Xms256m -Xmx512m",
-            ports=[6567],
-            description="Mindustry headless server",
-        ),
+        install_steps=[
+            Step("Install Java runtime",
+                 "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                 "DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-17-jre-headless curl",
+                 sudo=True),
+            Step(f"Create install directory {ROOT}/mindustry", mkdir_cmd(f"{ROOT}/mindustry"), sudo=True),
+            Step("Download server.jar",
+                 download_cmd("https://github.com/Anuken/Mindustry/releases/download/v146/server-release.jar",
+                              f"{ROOT}/mindustry/server.jar"),
+                 sudo=True),
+            # Write config BEFORE first start so the chosen port + name take effect.
+            # {port} is substituted by the wizard (default or auto-picked free port).
+            Step("Write config.properties (port + name)",
+                 "cat > " + ROOT + "/mindustry/config.properties <<'CFG'\n"
+                 "name=TakVPS Mindustry server\n"
+                 "desc=Hosted with TakVPS\n"
+                 "port={port}\n"
+                 "CFG", sudo=True),
+            Step("Create systemd service 'mindustry'",
+                 systemd_unit("mindustry", f"java -Xms256m -Xmx512m -jar {ROOT}/mindustry/server.jar nogui",
+                              working_dir=f"{ROOT}/mindustry", description="Mindustry headless server"),
+                 sudo=True),
+            Step("Open firewall ports",
+                 "ufw allow {port}/tcp 2>/dev/null; ufw allow {port}/udp 2>/dev/null; "
+                 "ufw status 2>/dev/null | grep -q 'Status: active' || yes | ufw enable",
+                 sudo=True, ignore_failure=True),
+            Step("Start mindustry", "systemctl start mindustry", sudo=True),
+            Step("Verify: service is active", "systemctl is-active mindustry", sudo=False),
+        ],
         start_cmd="systemctl start mindustry",
         stop_cmd="systemctl stop mindustry",
         status_cmd="systemctl is-active mindustry",
         logs_cmd="journalctl -u mindustry -n 200 --no-pager",
-        config_files=[f"{ROOT}/mindustry/config.properties"],
-        notes="Set the server name + port in config.properties. Schematics and plugins go in the install directory.",
+        config_tabs=[
+            ConfigFile(path="config.properties", label="Server settings", format="properties", fields=[
+                ConfigField("name", "Server name", "text", "TakVPS Mindustry server",
+                            help="Shown in the server browser."),
+                ConfigField("desc", "Description", "text", "Hosted with TakVPS"),
+                ConfigField("port", "Port", "int", "6567",
+                            help="If busy, install auto-picks a free port near this one."),
+            ]),
+        ],
+        content_dirs=[
+            ContentDir("mods", "Mods", "mods", [".zip"],
+                       "Drop Mindustry mod .zip files here. They load on next restart."),
+            ContentDir("maps", "Maps", "maps", [".msav"],
+                       "Upload .msav map saves to play custom maps."),
+            ContentDir("saves", "Server saves", "saves", [".msav"],
+                       "Backups of the server's running saves."),
+        ],
+        notes="Manage mods/maps/saves and edit the server name + port from the Manage dialog. If port 6567 is busy, install auto-picks a free port.",
         tags=["official", "lightweight", "java"],
     ),
 
@@ -170,6 +209,7 @@ CATALOG: list[CatalogEntry] = [
         port_notes={"25565/tcp": "Minecraft Java client connections"},
         homepage="https://papermc.io",
         license="Minecraft EULA (server is free to host)",
+        port_fallback=True,
         install_method="java-jar",
         install_steps=[
             Step("Install Java 21 runtime",
@@ -184,13 +224,30 @@ CATALOG: list[CatalogEntry] = [
                  sudo=True),
             Step("Accept the Mojang EULA",
                  f"echo 'eula=true' > {ROOT}/minecraft-paper/eula.txt", sudo=True),
+            # Write server.properties BEFORE first start so the chosen port +
+            # the main rules take effect. {port} is substituted by the wizard.
+            Step("Write server.properties (port + rules)",
+                 "cat > " + ROOT + "/minecraft-paper/server.properties <<'CFG'\n"
+                 "motd=TakVPS Minecraft server\n"
+                 "server-port={port}\n"
+                 "max-players=20\n"
+                 "gamemode=survival\n"
+                 "difficulty=normal\n"
+                 "pvp=true\n"
+                 "white-list=false\n"
+                 "online-mode=true\n"
+                 "level-name=world\n"
+                 "CFG", sudo=True),
             Step("Create systemd service 'minecraft-paper'",
                  systemd_unit("minecraft-paper",
                               f"java -Xms1G -Xmx2G -jar {ROOT}/minecraft-paper/paper.jar nogui",
                               working_dir=f"{ROOT}/minecraft-paper",
                               description="Minecraft PaperMC server"),
                  sudo=True),
-            Step("Open firewall port 25565", open_ports_cmd([25565]), sudo=True, ignore_failure=True),
+            Step("Open firewall port",
+                 "ufw allow {port}/tcp 2>/dev/null; "
+                 "ufw status 2>/dev/null | grep -q 'Status: active' || yes | ufw enable",
+                 sudo=True, ignore_failure=True),
             Step("Start minecraft-paper", "systemctl start minecraft-paper", sudo=True),
             Step("Verify: service is active", "systemctl is-active minecraft-paper", sudo=False),
         ],
@@ -198,8 +255,33 @@ CATALOG: list[CatalogEntry] = [
         stop_cmd="systemctl stop minecraft-paper",
         status_cmd="systemctl is-active minecraft-paper",
         logs_cmd="journalctl -u minecraft-paper -n 200 --no-pager",
-        config_files=[f"{ROOT}/minecraft-paper/server.properties", f"{ROOT}/minecraft-paper/paper.yml"],
-        notes="Edit server.properties for level name, gamemode, max players. Drop plugins (.jar) into plugins/.",
+        config_files=[f"{ROOT}/minecraft-paper/paper.yml"],
+        config_tabs=[
+            ConfigFile(path="server.properties", label="Server properties", format="properties", fields=[
+                ConfigField("motd", "Server name (MOTD)", "text", "TakVPS Minecraft server"),
+                ConfigField("server-port", "Port", "int", "25565",
+                            help="If busy, install auto-picks a free port near this one."),
+                ConfigField("max-players", "Max players", "int", "20"),
+                ConfigField("gamemode", "Game mode", "select", "survival",
+                            ["survival", "creative", "adventure", "spectator"]),
+                ConfigField("difficulty", "Difficulty", "select", "normal",
+                            ["peaceful", "easy", "normal", "hard"]),
+                ConfigField("pvp", "PvP", "bool", "true"),
+                ConfigField("white-list", "Whitelist", "bool", "false"),
+                ConfigField("online-mode", "Online mode (verify accounts)", "bool", "true",
+                            help="true = players need a legitimate Minecraft account."),
+                ConfigField("level-name", "World name", "text", "world"),
+            ]),
+        ],
+        content_dirs=[
+            ContentDir("plugins", "Plugins", "plugins", [".jar"],
+                       "Drop Bukkit/Spigot plugin .jar files (EssentialsX, WorldEdit, LuckPerms, Vault…). They load on next restart."),
+            ContentDir("resourcepacks", "Resource packs", "resourcepacks", [".zip"],
+                       "Server resource packs sent to players on join."),
+            ContentDir("saves", "World backups", "saves", [".zip"],
+                       "Upload world .zip archives here to keep backups; restore by unzipping over the world/ folder."),
+        ],
+        notes="Manage plugins / resource packs / world backups and edit the main rules (gamemode, PvP, difficulty, whitelist…) from the Manage dialog. If port 25565 is busy, install auto-picks a free port.",
         tags=["official", "popular", "plugins", "java"],
     ),
 
@@ -233,8 +315,22 @@ CATALOG: list[CatalogEntry] = [
         stop_cmd="systemctl stop minetest-server",
         status_cmd="systemctl is-active minetest-server",
         logs_cmd="journalctl -u minetest-server -n 200 --no-pager",
-        config_files=["/etc/minetest/minetest.conf"],
-        notes="Enable mods under /usr/share/minetest/mods. World data lives in /var/games/minetest.",
+        config_tabs=[
+            ConfigFile(path="/etc/minetest/minetest.conf", label="Server settings",
+                       format="properties", sudo_write=True, fields=[
+                ConfigField("server_name", "Server name", "text", "TakVPS Minetest server"),
+                ConfigField("port", "Port", "int", "30000"),
+                ConfigField("max_users", "Max players", "int", "16"),
+                ConfigField("motd", "Message of the day", "text", "Welcome!"),
+            ]),
+        ],
+        content_dirs=[
+            ContentDir("mods", "Mods", "/usr/share/minetest/mods", [".zip"],
+                       "Drop mod .zip files here (from content.minetest.net). Enable them in the world settings."),
+            ContentDir("textures", "Texture packs", "/usr/share/minetest/textures", [".zip"],
+                       "Drop texture pack .zip files here."),
+        ],
+        notes="Manage mods / texture packs and edit the server name, port and max players from the Manage dialog. World data lives in /var/games/minetest.",
         tags=["official", "lightweight", "mods"],
     ),
 
@@ -574,8 +670,19 @@ CATALOG: list[CatalogEntry] = [
         stop_cmd="systemctl stop factorio-headless",
         status_cmd="systemctl is-active factorio-headless",
         logs_cmd="journalctl -u factorio-headless -n 200 --no-pager",
-        config_files=[f"{ROOT}/factorio-headless/data/server-settings.json"],
-        notes="Generate a fresh save with --create before starting. Set RCON password in server-settings.json.",
+        config_tabs=[
+            ConfigFile(path=f"{ROOT}/factorio-headless/data/server-settings.json",
+                       label="Server settings", format="raw",
+                       help="Name, description, visibility, RCON password, admins. Copy "
+                            "server-settings.example.json here first if it is missing."),
+        ],
+        content_dirs=[
+            ContentDir("saves", "Saves", "saves", [".zip"],
+                       "Upload .zip save archives. Load one with --start-server saves/<name>.zip."),
+            ContentDir("mods", "Mods", "mods", [".zip"],
+                       "Drop mod .zip files (from mods.factorio.com). They load on next restart."),
+        ],
+        notes="Manage saves and mods from the Manage dialog. Edit data/server-settings.json (name, description, visibility, RCON password) via 'Open in editor'.",
         tags=["official", "factory", "binary"],
     ),
 

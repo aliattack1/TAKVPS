@@ -493,3 +493,201 @@ def _flatten_text(control):
         else:
             out.append(_flatten_text(child))
     return " ".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Config-file helpers (pure functions) + {port} substitution.
+# ---------------------------------------------------------------------------
+from services.service_installer import (apply_config_updates,
+                                        parse_properties, update_json_config,
+                                        update_properties)
+
+
+def test_parse_and_update_properties_preserves_comments_and_order():
+    text = "# server props\nserver-name=old\nmax-players=20\n"
+    assert parse_properties(text) == {"server-name": "old", "max-players": "20"}
+    out = update_properties(text, {"server-name": "NEW", "motd": "hello"})
+    # existing key updated in place, comment + order preserved, new key appended
+    assert "server-name=NEW" in out
+    assert "# server props" in out
+    assert "max-players=20" in out
+    assert "motd=hello" in out
+
+
+def test_update_json_config_merges_top_level_keys():
+    out = update_json_config('{"name":"a","port":1,"nested":{"x":1}}', {"port": 2, "max": 5})
+    import json as _j
+    obj = _j.loads(out)
+    assert obj["port"] == 2 and obj["max"] == 5
+    assert obj["name"] == "a" and obj["nested"] == {"x": 1}   # untouched
+
+
+def test_apply_config_updates_dispatches_by_format():
+    assert "server-name=X" in apply_config_updates("server-name=Y\n", "properties", {"server-name": "X"})
+    import json as _j
+    assert _j.loads(apply_config_updates('{"a":1}', "json", {"b": 2}))["b"] == 2
+
+
+def test_substitute_fills_port_placeholder():
+    inst = Instance(id="i", catalog_id="mindustry", tool="game_servers",
+                    name="n", install_path="/opt/x", ports=[6568])
+    assert substitute("ufw allow {port}/tcp && cd {path} && {name}", inst) == \
+        "ufw allow 6568/tcp && cd /opt/x && n"
+
+
+# ---------------------------------------------------------------------------
+# Auto port fallback.
+# ---------------------------------------------------------------------------
+class _PortCtx(_StubCtx):
+    """safe_run returns BUSY for `busy_port`, FREE for everything else."""
+    def __init__(self, busy_port):
+        super().__init__()
+        self._busy = busy_port
+
+    async def safe_run(self, cmd, timeout=30, sudo=False, input_text=None):
+        from core.ssh_client import RunResult
+        p = None
+        # the probe cmd ends with '[:.]NNN$' — pull the port out.
+        if "grep -qE '[:.]" in cmd:
+            p = int(cmd.split("grep -qE '[:.]")[1].split("$'")[0])
+        out = "BUSY" if p == self._busy else "FREE"
+        return RunResult(stdout=out, stderr="", exit_code=0)
+
+
+@pytest.mark.asyncio
+async def test_pick_port_returns_default_when_fallback_disabled():
+    w, _ = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    e = game_servers.by_id("veloren")          # port_fallback not set (False)
+    assert await w._pick_port(e) == e.ports[0]
+
+
+@pytest.mark.asyncio
+async def test_pick_port_finds_next_free_when_default_busy():
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    w.ctx = _PortCtx(busy_port=6567)           # default mindustry port is busy
+    e = game_servers.by_id("mindustry")        # port_fallback=True, default 6567
+    chosen = await w._pick_port(e)
+    assert chosen == 6568                       # first free after the busy default
+
+
+@pytest.mark.asyncio
+async def test_pick_port_returns_default_when_probe_says_free():
+    w, _ = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    w.ctx = _PortCtx(busy_port=99999)          # nothing busy -> default is free
+    e = game_servers.by_id("mindustry")
+    assert await w._pick_port(e) == 6567
+
+
+# ---------------------------------------------------------------------------
+# Manage dialog: Status / Config / Content tabs build for an enriched entry.
+# ---------------------------------------------------------------------------
+def _mindustry_instance():
+    return Instance(id="mindustry-1", catalog_id="mindustry", tool="game_servers",
+                    name="Mindustry", install_path="/opt/takvps-games/mindustry",
+                    ports=[6567], created_at="1", connection_id="conn-test")
+
+
+def test_open_manage_builds_status_config_content_sections():
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    w._open_manage(_mindustry_instance())
+    assert ctx.page.dialogs, "manage dialog was not shown"
+    dlg = ctx.page.dialogs[-1]
+    items = dlg.content.content.controls          # Container -> ListView
+    texts = [getattr(c, "value", None) for c in items if type(c).__name__ == "Text"]
+    assert "Status" in texts and "Config" in texts and "Content" in texts
+
+
+def _walk_labels(ctrl, out):
+    if isinstance(ctrl, (list, tuple)):
+        for c in ctrl:
+            _walk_labels(c, out)
+        return
+    lab = getattr(ctrl, "label", None)
+    if lab:
+        out.append(lab)
+    for attr in ("controls", "tabs"):
+        ch = getattr(ctrl, attr, None) or []
+        if isinstance(ch, list):
+            for c in ch:
+                _walk_labels(c, out)
+    cont = getattr(ctrl, "content", None)
+    if cont is not None:
+        _walk_labels(cont, out)
+
+
+def test_manage_config_renders_form_fields_for_mindustry():
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    w._open_manage(_mindustry_instance())
+    dlg = ctx.page.dialogs[-1]
+    labels: list = []
+    for c in dlg.content.content.controls:
+        _walk_labels(c, labels)
+    assert "Server name" in labels
+    assert "Port" in labels
+    assert "Description" in labels
+
+
+def test_manage_content_renders_add_from_url_for_each_dir():
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    w._open_manage(_mindustry_instance())
+    dlg = ctx.page.dialogs[-1]
+    labels: list = []
+    for c in dlg.content.content.controls:
+        _walk_labels(c, labels)
+    # Mindustry declares 3 content dirs -> 3 "Add from URL" fields.
+    assert labels.count("Add from URL") == 3
+
+
+# ---------------------------------------------------------------------------
+# _install substitutes {port} into steps and records the chosen port.
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_install_substitutes_port_into_steps(monkeypatch):
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    captured = {}
+
+    class _Rep:
+        ok = True
+
+    async def _fake_run_in_sheet(c, title, steps, meta, rollback=None, hints=None):
+        captured["steps"] = list(steps)
+        return _Rep()
+
+    monkeypatch.setattr("ui.components.installer_wizard.run_in_sheet", _fake_run_in_sheet)
+    # default port is free -> chosen == 6567
+    w.ctx = _PortCtx(busy_port=99999)
+    w.store._items.clear(); w.store.save()      # isolate from any persisted instances
+    entry = game_servers.by_id("mindustry")
+    await w._install(entry, "Mindustry", {})
+    steps = captured["steps"]
+    # No literal {port} should remain; the config write + firewall use the port.
+    assert all("{port}" not in s.cmd for s in steps)
+    assert any("port=6567" in s.cmd for s in steps)          # config.properties write
+    assert any("ufw allow 6567/tcp" in s.cmd for s in steps)  # firewall
+    # Instance persisted with the chosen port.
+    inst = w.store.for_tool_and_connection("game_servers", "conn-test")
+    assert inst and inst[0].ports == [6567]
+
+
+@pytest.mark.asyncio
+async def test_install_uses_next_free_port_when_default_busy(monkeypatch):
+    w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
+    captured = {}
+
+    class _Rep:
+        ok = True
+
+    async def _fake_run_in_sheet(c, title, steps, meta, rollback=None, hints=None):
+        captured["steps"] = list(steps)
+        return _Rep()
+
+    monkeypatch.setattr("ui.components.installer_wizard.run_in_sheet", _fake_run_in_sheet)
+    w.ctx = _PortCtx(busy_port=6567)   # default busy -> use 6568
+    w.store._items.clear(); w.store.save()      # isolate from any persisted instances
+    entry = game_servers.by_id("mindustry")
+    await w._install(entry, "Mindustry", {})
+    steps = captured["steps"]
+    assert any("port=6568" in s.cmd for s in steps)
+    assert any("ufw allow 6568/tcp" in s.cmd for s in steps)
+    inst = w.store.for_tool_and_connection("game_servers", "conn-test")
+    assert inst and inst[0].ports == [6568]

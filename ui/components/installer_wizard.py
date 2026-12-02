@@ -24,6 +24,7 @@ server before the install sheet runs.
 """
 from __future__ import annotations
 
+import json
 import shlex
 from typing import Awaitable, Callable, Optional
 
@@ -32,8 +33,10 @@ import flet as ft
 from core.errors import TakError
 from services.i18n import translate
 from services.runner import Step
-from services.service_installer import (CatalogEntry, Instance, InstanceStore,
-                                        new_instance_id, substitute)
+from services.service_installer import (CatalogEntry, ConfigFile, ContentDir,
+                                        Instance, InstanceStore,
+                                        apply_config_updates, new_instance_id,
+                                        parse_properties, substitute)
 from ui import theme
 from ui.components.common import card, empty_state, status_pill, toast
 from ui.components.runsheet import run_in_sheet
@@ -307,6 +310,9 @@ class InstallerWizard:
                 pill,
             ], spacing=8),
             ft.Row([
+                ft.IconButton(ft.Icons.TUNE, width=36, height=36,
+                              tooltip=self._t("Manage"),
+                              on_click=lambda _, i=inst: self._open_manage(i)),
                 ft.IconButton(ft.Icons.PLAY_ARROW, width=36, height=36,
                               tooltip=self._t("Start"),
                               on_click=lambda _, i=inst: self.page.run_task(self._toggle, i, True)),
@@ -440,6 +446,19 @@ class InstallerWizard:
         if not steps:
             toast(self.page, _t("No install plan for this entry."), error=True)
             return
+        # Auto port fallback: if the entry opts in (port_fallback=True) and
+        # its default port is already in use on the server, walk default+1
+        # .. default+60 and use the first free TCP port. {port} in the steps
+        # is substituted with the chosen port so the config write, firewall
+        # and (for Docker) port mapping all agree. If port_fallback is off,
+        # {port} resolves to the declared default (so catalog authors can use
+        # {port} everywhere without opting into fallback).
+        chosen_port = await self._pick_port(entry)
+        port_str = str(chosen_port) if chosen_port else ""
+        if port_str:
+            steps = [Step(s.name, s.cmd.replace("{port}", port_str),
+                          sudo=s.sudo, ignore_failure=s.ignore_failure, stdin=s.stdin)
+                     for s in steps]
         # Pre-create the Instance so the install path is known to substitute()
         # in the lifecycle commands later. The install_path follows the
         # convention used by the catalog helpers (/opt/takvps-<tool>/<id>).
@@ -456,9 +475,10 @@ class InstallerWizard:
             install_path = f"{static_sites.ROOT}/{form_data.get('name', entry.id)}"
         else:
             install_path = f"/opt/takvps-{self.tool_id}/{entry.id}"
+        inst_ports = [chosen_port] if chosen_port else list(entry.ports)
         inst = Instance(
             id=inst_id, catalog_id=entry.id, tool=self.tool_id, name=name,
-            install_path=install_path, ports=list(entry.ports),
+            install_path=install_path, ports=inst_ports,
             created_at=str(int(__import__("time").time())),
             config=form_data, connection_id=self.cid,
         )
@@ -554,6 +574,352 @@ class InstallerWizard:
         self.store.remove(inst.id)
         toast(self.page, _t("Uninstalled: {name}").format(name=inst.name))
         await self.load()
+
+    # ---- port fallback ----
+    async def _pick_port(self, entry: CatalogEntry) -> int:
+        """Return the port to bind. If entry.port_fallback is False (or the
+        entry has no ports), return the declared default (or 0). Otherwise
+        probe default..default+60 on the server with `ss` and return the
+        first free TCP port. Unknown output / `ss` missing is treated as
+        FREE so a missing tool never blocks an install."""
+        default = entry.ports[0] if entry.ports else 0
+        if not default or not entry.port_fallback:
+            return default
+        _t = self._t
+        for offset in range(0, 61):
+            p = default + offset
+            try:
+                r = await self.ctx.safe_run(
+                    "ss -tulnH 2>/dev/null | awk '{print $4}' | grep -qE '[:.]%d$' && echo BUSY || echo FREE" % p,
+                    timeout=8)
+                out = (r.stdout or "").strip()
+            except Exception:  # noqa: BLE001
+                out = "FREE"
+            if "BUSY" not in out:
+                if p != default:
+                    toast(self.page, _t("Default port {d} is busy — using {p} instead.").format(d=default, p=p))
+                return p
+        toast(self.page, _t("Could not find a free port near {d}; using the default.").format(d=default))
+        return default
+
+    # ---- instance manager dialog (Status / Config / Content) ----
+    def _open_manage(self, inst: Instance) -> None:
+        """Open a scrollable manager dialog for an installed instance.
+
+        The dialog is a single ListView with three labelled sections (Flet
+        1.x replaced ``ft.Tab(text=, content=)`` with a TabBar+TabBarView+
+        TabController combo that is fiddly to wire and — like any control
+        nested in a scrollable — prone to the unbounded-height gray-block
+        bug. A flat ListView of sections is the same pattern the catalog
+        already uses, so it renders reliably).
+
+        Status  — port, install path, live status, start/stop/restart/logs.
+        Config  — a form for the entry's declared ConfigFile fields (server
+                  name, gamemode, max players, PvP, ...) plus an "Open in
+                  editor" button for the raw file. Saves rewrite the file
+                  and restart the service.
+        Content — for each ContentDir (mods / maps / plugins / resource
+                  packs / saves): list installed files, add from URL, delete.
+        Entries without config_tabs/content_dirs still get Status + raw
+        "Open in editor" buttons for any config_files paths.
+        """
+        _t = self._t
+        entry = self.module.by_id(inst.catalog_id)
+        if not entry:
+            toast(self.page, _t("Catalog entry not found."), error=True)
+            return
+        items: list[ft.Control] = []
+        items.append(ft.Text(_t("Status"), size=15, weight=ft.FontWeight.W_700))
+        items.extend(self._status_items(inst, entry))
+        if entry.config_tabs or entry.config_files:
+            items.append(ft.Container(height=6))
+            items.append(ft.Text(_t("Config"), size=15, weight=ft.FontWeight.W_700))
+            items.extend(self._config_items(inst, entry))
+        if entry.content_dirs:
+            items.append(ft.Container(height=6))
+            items.append(ft.Text(_t("Content"), size=15, weight=ft.FontWeight.W_700))
+            items.extend(self._content_items(inst, entry))
+        dlg = ft.AlertDialog(
+            title=ft.Text(inst.name, size=16, weight=ft.FontWeight.W_600),
+            modal=True, scrollable=False,
+            content=ft.Container(
+                width=min(560, (self.page.width or 400) - 32),
+                height=min(620, (getattr(self.page, "height", None) or 600) - 240),
+                content=ft.ListView(items, expand=True, spacing=10, padding=theme.SPACE_SM),
+            ),
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dlg)
+        # Populate form values + content lists asynchronously (the dialog
+        # already renders with defaults / empty lists; these fill them in).
+        if entry.config_tabs or entry.config_files:
+            self.page.run_task(self._load_config_values, inst, entry)
+        if entry.content_dirs:
+            self.page.run_task(self._load_content_lists, inst, entry)
+
+    def _status_items(self, inst: Instance, entry: CatalogEntry) -> list[ft.Control]:
+        _t = self._t
+        status = getattr(inst, "_status", "") or ""
+        pill = status_pill(status or "unknown")
+        port_row = (", ".join(str(p) for p in inst.ports) if inst.ports
+                    else _t("(no port)"))
+        return [
+            ft.Row([ft.Text(_t("State"), size=12, opacity=0.7, expand=True), pill], spacing=8),
+            ft.Row([ft.Text(_t("Port"), size=12, opacity=0.7, expand=True),
+                    ft.Text(port_row, size=12, weight=ft.FontWeight.W_600, font_family="monospace")]),
+            ft.Row([ft.Text(_t("Install path"), size=12, opacity=0.7, expand=True),
+                    ft.Text(inst.install_path, size=11, font_family="monospace",
+                            overflow=ft.TextOverflow.ELLIPSIS, max_lines=1, expand=True)],
+                   spacing=8),
+            ft.Container(height=4),
+            ft.Row([
+                ft.IconButton(ft.Icons.PLAY_ARROW, width=40, height=40, tooltip=_t("Start"),
+                              on_click=lambda _, i=inst: self.page.run_task(self._toggle, i, True)),
+                ft.IconButton(ft.Icons.STOP, width=40, height=40, tooltip=_t("Stop"),
+                              on_click=lambda _, i=inst: self.page.run_task(self._toggle, i, False)),
+                ft.IconButton(ft.Icons.RESTART_ALT, width=40, height=40, tooltip=_t("Restart"),
+                              on_click=lambda _, i=inst: self.page.run_task(self._restart, i)),
+                ft.IconButton(ft.Icons.ARTICLE, width=40, height=40, tooltip=_t("Logs"),
+                              on_click=lambda _, i=inst: self._show_logs(i)),
+            ], spacing=4, wrap=True),
+        ]
+
+    # ---- Config section ----
+    def _config_items(self, inst: Instance, entry: CatalogEntry) -> list[ft.Control]:
+        _t = self._t
+        items: list[ft.Control] = []
+        # field controls keyed by (config_file index, field key) for load/save.
+        self._cfg_fields: dict = {}
+        for cf_idx, cf in enumerate(entry.config_tabs):
+            items.append(ft.Text(cf.label, size=14, weight=ft.FontWeight.W_600))
+            if cf.format == "raw" or not cf.fields:
+                items.append(ft.Text(_t("Open the file in the editor to change it directly."),
+                                     size=11, opacity=0.7))
+            else:
+                for f in cf.fields:
+                    ctrl = self._make_field_ctrl(f)
+                    self._cfg_fields[(cf_idx, f.key)] = ctrl
+                    items.append(ctrl)
+            items.append(ft.Row([
+                ft.TextButton(_t("Open in editor"), icon=ft.Icons.EDIT_NOTE,
+                              on_click=lambda _, p=self._config_path(inst, cf): self._open_in_editor(p)),
+                ft.FilledButton(_t("Save & restart"), icon=ft.Icons.SAVE,
+                                on_click=lambda _, i=inst, e=entry, cfi=cf_idx:
+                                    self.page.run_task(self._save_config, i, e, cfi)),
+            ], spacing=8))
+            items.append(ft.Container(height=2))
+        # Raw config_files paths: editor-only buttons (backward compat).
+        for p in entry.config_files:
+            items.append(ft.TextButton(self._short_path(p), icon=ft.Icons.EDIT_NOTE,
+                                       on_click=lambda _, pp=p: self._open_in_editor(pp)))
+        return items
+
+    def _make_field_ctrl(self, f) -> ft.Control:
+        if f.kind == "bool":
+            return ft.Switch(label=f.label, value=str(f.default).lower() in ("true", "1", "yes"),
+                             label_position=ft.LabelPosition.RIGHT)
+        if f.kind == "select":
+            return ft.Dropdown(label=f.label,
+                               options=[ft.dropdown.Option(o) for o in f.options],
+                               value=f.default, dense=True)
+        if f.kind == "int":
+            return ft.TextField(label=f.label, value=str(f.default),
+                                keyboard_type=ft.KeyboardType.NUMBER, dense=True,
+                                border_radius=theme.RADIUS_MD)
+        if f.kind == "password":
+            return ft.TextField(label=f.label, value=str(f.default), password=True,
+                                can_reveal_password=True, dense=True,
+                                border_radius=theme.RADIUS_MD)
+        return ft.TextField(label=f.label, value=str(f.default), dense=True,
+                            border_radius=theme.RADIUS_MD)
+
+    def _config_path(self, inst: Instance, cf: ConfigFile) -> str:
+        return cf.path if cf.path.startswith("/") else f"{inst.install_path.rstrip('/')}/{cf.path}"
+
+    def _content_path(self, inst: Instance, cd: ContentDir) -> str:
+        return cd.path if cd.path.startswith("/") else f"{inst.install_path.rstrip('/')}/{cd.path}"
+
+    def _short_path(self, p: str) -> str:
+        return p if len(p) <= 48 else "…" + p[-47:]
+
+    def _open_in_editor(self, path: str) -> None:
+        opener = getattr(self.ctx, "open_editor", None)
+        if callable(opener):
+            opener(path)
+        else:
+            toast(self.page, self._t("Open {p} in the Files tool.").format(p=path))
+
+    async def _load_config_values(self, inst: Instance, entry: CatalogEntry) -> None:
+        """Read each config file and fill the form fields with current values."""
+        for cf_idx, cf in enumerate(entry.config_tabs):
+            if cf.format == "raw" or not cf.fields:
+                continue
+            path = self._config_path(inst, cf)
+            try:
+                data = await self.ctx.ssh.read_file(path)
+                text = data.decode("utf-8", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
+            except Exception:  # noqa: BLE001  -- file not created yet
+                continue
+            if cf.format == "json":
+                try:
+                    values = json.loads(text) if text.strip() else {}
+                except json.JSONDecodeError:
+                    values = {}
+            else:
+                values = parse_properties(text)
+            for f in cf.fields:
+                ctrl = self._cfg_fields.get((cf_idx, f.key))
+                if ctrl is None or f.key not in values:
+                    continue
+                val = str(values[f.key])
+                if f.kind == "bool":
+                    ctrl.value = val.lower() in ("true", "1", "yes")
+                else:
+                    ctrl.value = val
+        self._safe_update()
+
+    async def _save_config(self, inst: Instance, entry: CatalogEntry, cf_idx: int) -> None:
+        _t = self._t
+        cf = entry.config_tabs[cf_idx]
+        if cf.format == "raw" or not cf.fields:
+            toast(self.page, _t("Use 'Open in editor' for this file."), error=True)
+            return
+        path = self._config_path(inst, cf)
+        updates: dict[str, str] = {}
+        for f in cf.fields:
+            ctrl = self._cfg_fields.get((cf_idx, f.key))
+            if ctrl is None:
+                continue
+            v = ctrl.value
+            if f.kind == "bool":
+                updates[f.key] = "true" if v else "false"
+            elif v is None:
+                updates[f.key] = ""
+            else:
+                updates[f.key] = str(v)
+        try:
+            data = await self.ctx.ssh.read_file(path)
+            text = data.decode("utf-8", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
+        except Exception:  # noqa: BLE001  -- new file does not exist yet
+            text = ""
+        new_text = apply_config_updates(text, cf.format, updates)
+        try:
+            payload = new_text.encode("utf-8")
+            if cf.sudo_write:
+                await self.ctx.write_privileged(path, payload)
+            else:
+                await self.ctx.ssh.write_file(path, payload, keep_perms=True)
+        except TakError as e:
+            toast(self.page, e.message, error=True)
+            return
+        except Exception as e:  # noqa: BLE001
+            toast(self.page, str(e), error=True)
+            return
+        toast(self.page, _t("Saved. Restarting {name}…").format(name=inst.name))
+        await self._restart(inst)
+
+    # ---- Content section ----
+    def _content_items(self, inst: Instance, entry: CatalogEntry) -> list[ft.Control]:
+        _t = self._t
+        items: list[ft.Control] = []
+        self._content_lists: dict = {}
+        self._content_urls: dict = {}
+        for cd_idx, cd in enumerate(entry.content_dirs):
+            items.append(ft.Text(cd.label, size=14, weight=ft.FontWeight.W_600))
+            if cd.help:
+                items.append(ft.Text(cd.help, size=11, opacity=0.7))
+            if cd.exts:
+                items.append(ft.Text(_t("Accepted: {e}").format(e=", ".join(cd.exts)),
+                                     size=10, opacity=0.5, font_family="monospace"))
+            url = ft.TextField(label=_t("Add from URL"), prefix_icon=ft.Icons.LINK,
+                               dense=True, border_radius=theme.RADIUS_MD)
+            self._content_urls[cd_idx] = url
+            lv = ft.ListView([ft.Text(_t("Loading…"), size=11, opacity=0.5)],
+                             spacing=2, height=140)
+            self._content_lists[cd_idx] = lv
+            items.append(ft.Row([
+                url,
+                ft.IconButton(ft.Icons.FILE_DOWNLOAD, width=40, height=40, tooltip=_t("Add"),
+                              on_click=lambda _, i=inst, e=entry, cdi=cd_idx:
+                                  self.page.run_task(self._content_add, i, e, cdi)),
+            ], spacing=4))
+            items.append(lv)
+            items.append(ft.Container(height=2))
+        return items
+
+    async def _load_content_lists(self, inst: Instance, entry: CatalogEntry) -> None:
+        _t = self._t
+        for cd_idx, cd in enumerate(entry.content_dirs):
+            lv = self._content_lists.get(cd_idx)
+            if lv is None:
+                continue
+            path = self._content_path(inst, cd)
+            try:
+                r = await self.ctx.safe_run(f"ls -1 {shlex.quote(path)} 2>/dev/null", timeout=8)
+                files = [x.strip() for x in (r.stdout or "").splitlines() if x.strip()]
+            except Exception:  # noqa: BLE001
+                files = []
+            rows: list[ft.Control] = []
+            if not files:
+                rows.append(ft.Text(_t("(empty — add a file from URL above)"), size=11, opacity=0.5))
+            else:
+                for fn in files:
+                    rows.append(ft.Row([
+                        ft.Icon(ft.Icons.INSERT_DRIVE_FILE, size=16, opacity=0.7),
+                        ft.Text(fn, size=11, expand=True, max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.IconButton(ft.Icons.DELETE, width=30, height=30, tooltip=_t("Delete"),
+                                      on_click=lambda _, i=inst, e=entry, cdi=cd_idx, f=fn:
+                                          self.page.run_task(self._content_delete, i, e, cdi, f)),
+                    ], spacing=4))
+            lv.controls = rows
+        self._safe_update()
+
+    async def _content_add(self, inst: Instance, entry: CatalogEntry, cd_idx: int) -> None:
+        _t = self._t
+        cd = entry.content_dirs[cd_idx]
+        url_field = self._content_urls.get(cd_idx)
+        url = (url_field.value if url_field else "").strip() if url_field else ""
+        if not url:
+            toast(self.page, _t("Enter a URL."), error=True)
+            return
+        base = url.split("?")[0].rstrip("/")
+        fn = base.split("/")[-1] or "file"
+        if cd.exts and not any(base.lower().endswith(ext) for ext in cd.exts):
+            toast(self.page, _t("URL must end with one of: {e}").format(e=", ".join(cd.exts)),
+                  error=True)
+            return
+        dest_dir = self._content_path(inst, cd)
+        dest = f"{dest_dir}/{fn}"
+        steps = [Step(f"Create {cd.label} folder", f"mkdir -p {shlex.quote(dest_dir)}", sudo=True),
+                 Step(f"Download {fn}", f"curl -fsSL {shlex.quote(url)} -o {shlex.quote(dest)}",
+                      sudo=True)]
+        if fn.lower().endswith(".zip"):
+            steps.append(Step(f"Unzip {fn}",
+                              f"unzip -o {shlex.quote(dest)} -d {shlex.quote(dest_dir)}", sudo=True,
+                              ignore_failure=True))
+        meta = {"kind": self.tool_id, "id": inst.id, "name": fn,
+                "command": f"content add {fn}", "risk": "writes"}
+        await run_in_sheet(self.ctx, _t("Add {n}").format(n=fn), steps, meta)
+        if url_field:
+            url_field.value = ""
+        await self._load_content_lists(inst, entry)
+
+    async def _content_delete(self, inst: Instance, entry: CatalogEntry,
+                              cd_idx: int, fn: str) -> None:
+        _t = self._t
+        cd = entry.content_dirs[cd_idx]
+        path = f"{self._content_path(inst, cd)}/{fn}"
+        if not await self.ctx.safe_confirm(_t("Delete {n}?").format(n=fn),
+                                           _t("Run: rm {p}").format(p=path)):
+            return
+        try:
+            await self.ctx.run_privileged(f"rm -f {shlex.quote(path)}", timeout=10,
+                                          log_as=f"delete {fn}")
+        except TakError as e:
+            toast(self.page, e.message, error=True)
+            return
+        await self._load_content_lists(inst, entry)
 
 
 # ---------------------------------------------------------------------------
