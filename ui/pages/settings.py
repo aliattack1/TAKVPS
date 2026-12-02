@@ -8,7 +8,7 @@ from storage.settings import default_download_dir
 from storage.vault import VaultError
 from .. import theme
 from ..components.common import confirm, toast
-from ..context import AppContext
+from ..context import APP_VERSION, AppContext
 from .chat import open_profiles
 
 
@@ -324,7 +324,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
             ft.FilledTonalButton(_t("App page"), icon=ft.Icons.INFO,
                                  on_click=lambda _: _myket_open(ctx)),
         ], spacing=8, scroll=ft.ScrollMode.AUTO),
-        ft.Text(f"TAKVPS v1.5.0 · {_t('Client-only SSH/VPS manager')}",
+        ft.Text(f"TAKVPS v{APP_VERSION} · {_t('Client-only SSH/VPS manager')}",
                 size=11, opacity=0.5),
     ])
 

@@ -37,6 +37,11 @@ from storage.settings import SettingsStore, data_dir
 from storage.vault import Vault, VaultError
 from .components.common import toast
 
+# Single source of truth for the user-facing app version. Bump this here
+# (and in pyproject.toml's `version`) when cutting a release — the Settings →
+# About row and any future version displays read from this constant.
+APP_VERSION = "1.7.0"
+
 SYSINFO_EVENT = "sysinfo"
 
 
