@@ -1,0 +1,134 @@
+# Changelog
+
+All notable changes to **TAKVPS** are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
+(features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
+
+## [1.7.0] — 2026-12-02
+
+### Added — 6 new tool categories
+- **Hardening** — one-tap SSH/firewall/updates/rootkit actions (9-entry
+  catalog) built on the service-installer framework.
+- **Certificates** — list, renew, and issue Let's Encrypt certs via certbot,
+  with expiry tracking (`days_left`, color-coded).
+- **DNS records** — manager for Cloudflare, Porkbun, and DigitalOcean with
+  encrypted provider credentials.
+- **App Stacks** — multi-container compose stacks (Nextcloud+Postgres+Redis,
+  Outline, n8n, Redmine, Ghost, Gitea).
+- **Profiles** — capture a server's setup (instances + snippets) and replay it
+  on a fresh server.
+- **Onboarding** — guided 7-step secure-a-fresh-VPS checklist; each step links
+  to the relevant tool.
+- **Status page** — generate + deploy a responsive HTML status page to the
+  server's web root.
+
+### Added — 5 feature improvements
+- **Outbound alert channels** (Telegram / Discord / ntfy / Pushover / webhook)
+  in `services/notifiers.py`, with per-channel encrypted configs.
+- **Off-server backup destinations** (S3 / Backblaze B2 / SFTP / rclone) in
+  `services/backups.py`.
+- **Per-instance HTTP health probe** in the installer wizard (web apps get an
+  HTTP probe; databases don't).
+- **Bulk instance operations** (restart-all / stop-all / update-all /
+  backup-all) in the wizard.
+- **Tools hub** — 40 tiles + dynamic per-instance tiles in a responsive grid.
+
+### Added — CI/CD
+- `web-build.yml` — Flet web bundle + multi-stage Docker image pushed to GHCR
+  + opt-in VPS rsync deploy.
+- `windows-build.yml` — native Windows `.exe` via `flet build windows` on a
+  `windows-latest` runner, attached to GitHub Releases on `v*` tags.
+- `android-apk-unsigned.yml` — keystore-secret-free fallback that always
+  produces an APK artifact.
+- `Dockerfile` + `docker/nginx.conf` + `.dockerignore` for the web image.
+
+### Changed
+- Centralized the app version as `APP_VERSION` in `ui/context.py` (single
+  source of truth read by the Settings → About row) to prevent the version
+  drift that shipped v1.7 showing v1.5.
+- Persian translations added for every new v1.7 string (~50 entries).
+
+### Tests
+- 854 pass (11 new test files, +148 tests).
+
+## [1.5.0] — 2026-11
+
+### Added — 15 new features
+**Connection & SSH**
+- Per-server keep-alive tuning (`keepalive_interval` / `keepalive_count_max`).
+- SOCKS4/5 proxy support (`services/socks_proxy.py`), per-connection.
+- Per-connection PIN gate (`requires_pin`).
+- 3-tier connection health badge (active / <24h / stale) + lock icon.
+
+**Data export**
+- Audit log export (full tamper-evident hash chain as JSON).
+- Monitor metrics export (CSV time series + JSON snapshot).
+
+**AI assistant**
+- Saved prompts library (`storage/ai_prompts.py` + chat menu integration).
+- AI quick-actions on list rows ("Ask AI about this" on Processes / Services /
+  Logs).
+- AI diff preview + Apply (fetch remote content, show unified diff, write via
+  SFTP on Apply).
+
+## [1.4.5] – [1.4.9] — 2026-11
+
+### Added / Fixed
+- v1.4.5 — Full Persian translation + modern UI refresh + bug fixes.
+- v1.4.6 — Fix Myket buttons doing nothing (Flet 1.x UrlLauncher).
+- v1.4.7 — Fix `FloatingActionButton` crash on wide screens.
+- v1.4.8 — AI assistant promoted to a full page (was an overlay); Tools grid
+  made responsive.
+- v1.4.9 — Fix terminal backspace (deleted 2 chars instead of 1); TAKVPS brand
+  theme introduced.
+
+## [1.3.0] — 2026-11
+
+### Added — Modern UI refresh
+- Design tokens in `ui/theme.py` (spacing / radius / elevation / icon-size
+  scales) — a single source of truth for the visual language.
+- Semantic state colors (`state_color`, `status_to_state`) mapping arbitrary
+  status strings to 7 semantic states with container/on/plain roles; pages no
+  longer hard-code `ft.Colors.GREEN`.
+- Modern `common.py` components: `card`, `status_pill`, `empty_state`,
+  `loading_state`, `error_state`, `skeleton_list`, `section_header`,
+  `page_header`, and a calmer `ConnectionBanner`.
+- Density preset (compact default for high information density).
+
+## [1.0.0] – [1.2.x] — 2026-10 to 2026-11
+
+### Added — the foundation (phases 1–18)
+The app reached feature-completeness through an incremental phased build:
+- **Core:** SSH/SFTP transport (asyncssh), TOFU host keys, jump hosts, PTY
+  shells, the `AppContext` central state, the `Shell` + `Dest` navigation,
+  the `EventBus`.
+- **Files / editor / terminal:** SFTP browser, multi-tab editor with syntax
+  highlighting, VT100 terminal emulator.
+- **Monitoring:** live CPU/RAM/disk/net charts, health score, disk-usage.
+- **Server managers:** systemd services, cron, packages, Docker, Nginx,
+  firewall, processes, network, users & SSH keys.
+- **Service-installer framework:** game servers, self-hosted apps, mail,
+  static sites — streaming install runsheets.
+- **AI assistant:** streaming chat with tool-calling.
+- **Security:** on-device encrypted vault (Fernet), tamper-evident activity
+  log (SHA-256 hash chain), the risk classifier, redaction.
+- **Misc:** snippets, fleet runner, backups, WireGuard, Kubernetes, databases,
+  tunnels, the command palette.
+
+> Detailed per-patch notes for v1.0.1–v1.2.x were not kept; this entry
+> summarizes the trajectory. The phase milestones (phase 13, phase 14 parts
+> 1–9 + final, phase 15 + terminal, phase 16, 17, 18) correspond to the
+> incremental feature drops that became v1.0.0.
+
+[Unreleased]: https://github.com/aliattack1/takvps/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/aliattack1/takvps/releases/tag/v1.7.0
+[1.5.0]: https://github.com/aliattack1/takvps/compare/v1.4.9...v1.5.0
+[1.4.5]: https://github.com/aliattack1/takvps/compare/v1.3.0...v1.4.5
+[1.3.0]: https://github.com/aliattack1/takvps/compare/v1.0.0...v1.3.0
+[1.0.0]: https://github.com/aliattack1/takvps/releases/tag/v1.0.0

@@ -1,10 +1,77 @@
-skills/
-node_modules/
+# ---- Python ----
 __pycache__/
-*.pyc
-*.pyo
-
-# v1.7 build artifacts
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
 build/
-*.log
+dist/
+develop-eggs/
+*.manifest
+*.spec
+pip-wheel-metadata/
+
+# ---- Virtual envs ----
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ---- Build / packaging outputs ----
+# Flet build artifacts (web, apk, windows) — produced by CI, never committed.
+build/
+*.apk
+*.aab
+*.exe
+*.msi
+*.msix
+*.app
+*.dmg
+
+# ---- Secrets / local config ----
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.pem
+*.key
+secrets/
+
+# ---- Runtime scratch (agent / dev artifacts, not part of the project) ----
 download/
+upload/
+tool-results/
+skills/
+*.log
+*.tmp
+
+# ---- IDE / editor ----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.pydevproject
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Test / coverage ----
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+coverage.xml
+.mypy_cache/
+.ruff_cache/
+
+# ---- Node (only if a web asset toolchain is ever added) ----
+node_modules/
