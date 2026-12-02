@@ -1,0 +1,94 @@
+name: Build Android APK (Unsigned fallback)
+
+# A keystore-secret-free fallback that ALWAYS produces an APK artifact,
+# even when the signing secrets are missing or the signed job fails. The
+# resulting APK is unsigned (not installable as-is) but proves the build
+# is green and can be signed externally. Runs alongside the signed job.
+# Trigger it manually from the Actions tab to get a fresh APK on demand.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: apk-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Flet CLI
+        run: |
+          python -m pip install --upgrade pip
+          pip install flet flet-cli
+
+      - name: Pre-fetch serious_python
+        run: flet build apk --verbose --yes || true
+
+      - name: Patch serious_python mobilePyPiUrl
+        run: |
+          set -e
+          file=$(find "$HOME/.pub-cache" -path "*serious_python-*/bin/package_command.dart" | head -1)
+          if [ -z "$file" ]; then
+            echo "ERROR: serious_python source not found in pub cache"
+            exit 1
+          fi
+          sed -i 's|const mobilePyPiUrl = "https://pypi.flet.dev";|const mobilePyPiUrl = "https://pypi.flet.dev/";|' "$file"
+          grep -n mobilePyPiUrl "$file"
+
+      - name: Build unsigned APK (no keystore needed)
+        run: |
+          flet build apk --verbose --yes \
+            --flutter-build-args=--android-skip-build-dependency-validation
+        # No --android-signing-* flags → Flutter emits an unsigned release APK
+        # (app-release-unsigned.apk). Valid artifact, just not signed for install.
+
+      - name: Locate + list the APK
+        run: |
+          APK=$(find build -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then
+            echo "No APK found!"
+            exit 1
+          fi
+          echo "APK: $APK"
+          ls -lh "$APK"
+
+      - name: Upload unsigned APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: takvps-unsigned-apk
+          path: |
+            build/flutter/build/app/outputs/apk/release/*.apk
+            build/apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Debug — capture build diagnostics (on failure)
+        if: failure()
+        run: |
+          echo "========== gradle.properties =========="
+          cat build/flutter/android/gradle.properties 2>/dev/null | head -40 || true
+          echo "========== any APK produced? =========="
+          find . -name "*.apk" 2>/dev/null || true
+          echo "========== last 200 lines of flet verbose log =========="
+          log=$(find build -name "*.log" -type f 2>/dev/null | head -1)
+          if [ -n "$log" ]; then tail -200 "$log"; else echo "(no .log under build/)"; fi
