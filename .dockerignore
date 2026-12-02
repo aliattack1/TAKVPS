@@ -1,0 +1,32 @@
+# Keep the Docker build context small + the image reproducible by excluding
+# everything the web build doesn't need. (The Dockerfile also copies only
+# listed paths, so this is belt-and-suspenders.)
+
+# Build outputs + caches (would otherwise re-copy stale artefacts).
+build/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# VCS + CI.
+.git/
+.github/
+
+# Python envs.
+.venv/
+venv/
+env/
+
+# App-internal dirs the web build never imports.
+skills/
+upload/
+download/
+tool-results/
+tests/
+docs/
+
+# Editor / OS cruft.
+.vscode/
+.idea/
+.DS_Store
+*.swp
