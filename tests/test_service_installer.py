@@ -6,6 +6,8 @@ that the shared helpers produce sane shell commands.
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from services import (game_servers, mail_server, selfhosted as selfhosted_mod,
@@ -554,28 +556,25 @@ class _PortCtx(_StubCtx):
         return RunResult(stdout=out, stderr="", exit_code=0)
 
 
-@pytest.mark.asyncio
-async def test_pick_port_returns_default_when_fallback_disabled():
+def test_pick_port_returns_default_when_fallback_disabled():
     w, _ = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
     e = game_servers.by_id("veloren")          # port_fallback not set (False)
-    assert await w._pick_port(e) == e.ports[0]
+    assert asyncio.run(w._pick_port(e)) == e.ports[0]
 
 
-@pytest.mark.asyncio
-async def test_pick_port_finds_next_free_when_default_busy():
+def test_pick_port_finds_next_free_when_default_busy():
     w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
     w.ctx = _PortCtx(busy_port=6567)           # default mindustry port is busy
     e = game_servers.by_id("mindustry")        # port_fallback=True, default 6567
-    chosen = await w._pick_port(e)
+    chosen = asyncio.run(w._pick_port(e))
     assert chosen == 6568                       # first free after the busy default
 
 
-@pytest.mark.asyncio
-async def test_pick_port_returns_default_when_probe_says_free():
+def test_pick_port_returns_default_when_probe_says_free():
     w, _ = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
     w.ctx = _PortCtx(busy_port=99999)          # nothing busy -> default is free
     e = game_servers.by_id("mindustry")
-    assert await w._pick_port(e) == 6567
+    assert asyncio.run(w._pick_port(e)) == 6567
 
 
 # ---------------------------------------------------------------------------
@@ -641,8 +640,7 @@ def test_manage_content_renders_add_from_url_for_each_dir():
 # ---------------------------------------------------------------------------
 # _install substitutes {port} into steps and records the chosen port.
 # ---------------------------------------------------------------------------
-@pytest.mark.asyncio
-async def test_install_substitutes_port_into_steps(monkeypatch):
+def test_install_substitutes_port_into_steps(monkeypatch):
     w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
     captured = {}
 
@@ -658,7 +656,7 @@ async def test_install_substitutes_port_into_steps(monkeypatch):
     w.ctx = _PortCtx(busy_port=99999)
     w.store._items.clear(); w.store.save()      # isolate from any persisted instances
     entry = game_servers.by_id("mindustry")
-    await w._install(entry, "Mindustry", {})
+    asyncio.run(w._install(entry, "Mindustry", {}))
     steps = captured["steps"]
     # No literal {port} should remain; the config write + firewall use the port.
     assert all("{port}" not in s.cmd for s in steps)
@@ -669,8 +667,7 @@ async def test_install_substitutes_port_into_steps(monkeypatch):
     assert inst and inst[0].ports == [6567]
 
 
-@pytest.mark.asyncio
-async def test_install_uses_next_free_port_when_default_busy(monkeypatch):
+def test_install_uses_next_free_port_when_default_busy(monkeypatch):
     w, ctx = _build_wizard("game_servers", "Game Servers", game_servers.CATALOG, game_servers)
     captured = {}
 
@@ -685,7 +682,7 @@ async def test_install_uses_next_free_port_when_default_busy(monkeypatch):
     w.ctx = _PortCtx(busy_port=6567)   # default busy -> use 6568
     w.store._items.clear(); w.store.save()      # isolate from any persisted instances
     entry = game_servers.by_id("mindustry")
-    await w._install(entry, "Mindustry", {})
+    asyncio.run(w._install(entry, "Mindustry", {}))
     steps = captured["steps"]
     assert any("port=6568" in s.cmd for s in steps)
     assert any("ufw allow 6568/tcp" in s.cmd for s in steps)
