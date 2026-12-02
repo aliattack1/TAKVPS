@@ -1164,6 +1164,99 @@ CATALOG: list[CatalogEntry] = [
         notes="Players log in with telnet YOUR-SERVER then 'play'. Watch live games with the dgamelaunch menu.",
         tags=["official", "lightweight", "roguelike"],
     ),
+
+    # ============================ NEW ADDITIONS ============================
+
+    CatalogEntry(
+        id="bzflag",
+        name="BZFlag",
+        category="Multiplayer tank battle",
+        description="Classic free multiplayer 3D tank battle. Run a bzfs server for your friends.",
+        long_description=(
+            "BZFlag is a classic free, open-source multiplayer 3D tank battle game that has been running since "
+            "1993. Players drive tanks around a 3D battlefield, shooting each other and capturing flags. The "
+            "dedicated server (bzfs) is extremely light and can host dozens of players on a tiny VPS. "
+            "Custom maps, game modes (capture-the-flag, rabbit chase), and admin controls make it a great "
+            "pick for a friends-group game night."),
+        icon="SMART_TOY",
+        ram_mb=128, disk_mb=50, cpu_cores=0.5,
+        ports=[5154],
+        port_notes={"5154/udp": "Game traffic"},
+        homepage="https://bzflag.org",
+        license="LGPL-2.1 / MPL-2.0",
+        install_method="apt",
+        install_steps=[
+            Step("Install BZFlag server",
+                 "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                 "DEBIAN_FRONTEND=noninteractive apt-get install -y bzflag-server",
+                 sudo=True),
+            Step(f"Create data directory {ROOT}/bzflag", mkdir_cmd(f"{ROOT}/bzflag"), sudo=True),
+            Step("Create systemd service 'bzflag'",
+                 systemd_unit("bzflag", "/usr/games/bzfs",
+                              working_dir=f"{ROOT}/bzflag", description="BZFlag dedicated server (bzfs)"),
+                 sudo=True),
+            Step("Open firewall port 5154/udp",
+                 "ufw allow 5154/udp 2>/dev/null; "
+                 "ufw status 2>/dev/null | grep -q 'Status: active' || yes | ufw enable",
+                 sudo=True, ignore_failure=True),
+            Step("Start bzflag", "systemctl start bzflag", sudo=True),
+            Step("Verify: service is active", "systemctl is-active bzflag", sudo=False),
+        ],
+        start_cmd="systemctl start bzflag",
+        stop_cmd="systemctl stop bzflag",
+        status_cmd="systemctl is-active bzflag",
+        logs_cmd="journalctl -u bzflag -n 200 --no-pager",
+        config_files=[f"{ROOT}/bzflag/bzfs.conf"],
+        notes="bzfs runs on UDP 5154 with sane defaults. For custom maps/rules/admin passwords, create bzfs.conf "
+              "in the install dir and edit the systemd unit to pass `-conf /opt/takvps-games/bzflag/bzfs.conf` "
+              "(use the Manage dialog → Open in editor).",
+        tags=["official", "lightweight"],
+    ),
+
+    CatalogEntry(
+        id="armagetronad",
+        name="Armagetron Advanced",
+        category="Tron lightcycle",
+        description="Free open-source Tron-style lightcycle game. Walls, arenas, fast multiplayer rounds.",
+        long_description=(
+            "Armagetron Advanced is a free open-source multiplayer game inspired by the lightcycle scenes from "
+            "Tron. Players ride lightcycles that leave walls behind them; the last rider alive wins. The "
+            "dedicated server (armagetronad-dedicated) is light and supports custom maps, sumo/fortress modes, "
+            "team play, and a built-in chat. A fun, fast, low-resource game server for a community."),
+        icon="GRID_VIEW",
+        ram_mb=128, disk_mb=50, cpu_cores=0.5,
+        ports=[4534],
+        port_notes={"4534/udp": "Game traffic"},
+        homepage="https://www.armagetronad.org",
+        license="GPLv2",
+        install_method="apt",
+        install_steps=[
+            Step("Install Armagetron Advanced dedicated server",
+                 "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                 "DEBIAN_FRONTEND=noninteractive apt-get install -y armagetronad-dedicated",
+                 sudo=True),
+            Step(f"Create data directory {ROOT}/armagetronad", mkdir_cmd(f"{ROOT}/armagetronad"), sudo=True),
+            Step("Create systemd service 'armagetronad'",
+                 systemd_unit("armagetronad", "/usr/games/armagetronad-dedicated",
+                              working_dir=f"{ROOT}/armagetronad",
+                              description="Armagetron Advanced dedicated server"),
+                 sudo=True),
+            Step("Open firewall port 4534/udp",
+                 "ufw allow 4534/udp 2>/dev/null; "
+                 "ufw status 2>/dev/null | grep -q 'Status: active' || yes | ufw enable",
+                 sudo=True, ignore_failure=True),
+            Step("Start armagetronad", "systemctl start armagetronad", sudo=True),
+            Step("Verify: service is active", "systemctl is-active armagetronad", sudo=False),
+        ],
+        start_cmd="systemctl start armagetronad",
+        stop_cmd="systemctl stop armagetronad",
+        status_cmd="systemctl is-active armagetronad",
+        logs_cmd="journalctl -u armagetronad -n 200 --no-pager",
+        config_files=[f"{ROOT}/armagetronad/autoexec.cfg"],
+        notes="The dedicated server binds UDP 4534. Settings live in /etc/armagetronad/ and the working dir's "
+              "autoexec.cfg (server name, cycle speed, game mode, admin). Edit via Manage → Open in editor.",
+        tags=["official", "lightweight"],
+    ),
 ]
 
 

@@ -64,27 +64,18 @@ class StubCtx:
 
 
 async def main(page: ft.Page):
-    page.title = "Manage dialog render"
+    page.title = "Selfhosted catalog render"
     page.window.width = 412
-    page.window.height = 900
+    page.window.height = 1000
     ctx = StubCtx(page)
-    w = InstallerWizard(ctx, "game_servers", "Game Servers",
-                        game_servers.CATALOG, game_servers,
-                        icon=ft.Icons.SPORTS_ESPORTS)
-    # Seed a fake installed Mindustry instance so its tile shows and the
-    # Manage dialog has a real instance to bind to.
-    inst = Instance(id="mindustry-render", catalog_id="mindustry",
-                    tool="game_servers", name="Mindustry — survival",
-                    install_path="/opt/takvps-games/mindustry",
-                    ports=[6567], created_at="1700000000",
-                    connection_id="conn-x")
-    w.store._items.clear()
-    w.store.add(inst)
+    # Render the self-hosted apps wizard (94 entries, incl. 12 new + a new
+    # "Database" category) to verify the new tiles render (not gray).
+    from services import selfhosted
+    w = InstallerWizard(ctx, "selfhosted", "Self-Hosted Apps",
+                        selfhosted.CATALOG, selfhosted,
+                        icon=ft.Icons.APPS)
     w.render()
     page.add(w.control)
-    # Open the Manage dialog for the seeded instance (the new
-    # Status / Config / Content feature).
-    w._open_manage(inst)
     page.update()
 
 

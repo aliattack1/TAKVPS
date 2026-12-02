@@ -24,7 +24,8 @@ import shlex
 from dataclasses import dataclass, field
 
 from services.runner import Step
-from services.service_installer import CatalogEntry, mkdir_cmd, open_ports_cmd
+from services.service_installer import (CatalogEntry, mkdir_cmd, open_ports_cmd,
+                                        systemd_unit)
 
 ROOT = "/opt/takvps-sites"
 WWW_ROOT = "/var/www"
@@ -49,6 +50,11 @@ class SiteGenerator:
     notes: str = ""
     homepage: str = ""
     license: str = ""
+    # "static" = build to files + serve via Caddy/nginx file_server.
+    # "app" = long-running Python app (Django): venv + gunicorn systemd +
+    # reverse proxy. output_dir/build_cmd/deps_dir are unused for "app".
+    kind: str = "static"
+    wsgi_module: str = ""            # for kind="app": the gunicorn WSGI target
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +204,28 @@ GENERATORS: list[SiteGenerator] = [
         notes="Single binary. Configure config.toml for base_url + title.",
         homepage="https://www.getzola.org", license="MIT",
     ),
+    SiteGenerator(
+        id="django", name="Django (dynamic app)", icon="WEBHOOK",
+        description="Deploy a Django app from a git repo — gunicorn + Caddy/nginx reverse proxy.",
+        long_description=(
+            "Django is the most popular Python web framework. Unlike a static site generator, a Django app is "
+            "a long-running server process. This deployer clones your repo, builds a Python virtualenv, "
+            "installs requirements, runs migrations + collectstatic, and starts the app under gunicorn behind "
+            "Caddy (auto-HTTPS) or nginx. Point it at any Django repo with a requirements.txt and manage.py."),
+        runtime="python",
+        runtime_install_cmd="DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv python3-pip git curl",
+        build_cmd="(venv install)", output_dir="", deps_dir="venv",
+        ram_mb=512, disk_mb=2000, cpu_cores=1.0,
+        kind="app",
+        wsgi_module="config.wsgi:application",
+        notes=(
+            "The repo must have requirements.txt and manage.py. The gunicorn WSGI target defaults to "
+            "config.wsgi:application (Django 4+ layout); for an older layout edit the generated systemd unit "
+            "via Manage → Open in editor (e.g. myproject.wsgi:application). Set ALLOWED_HOSTS in your "
+            "settings to include the domain."
+        ),
+        homepage="https://www.djangoproject.com", license="BSD-3-Clause",
+    ),
 ]
 
 
@@ -205,14 +233,89 @@ GENERATORS: list[SiteGenerator] = [
 # Deploy pipeline (one big command, run in a runsheet)
 # ---------------------------------------------------------------------------
 
+def _deploy_app_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch: str,
+                      domain: str, use_caddy: bool = True) -> list[Step]:
+    """Deploy a long-running Python app (Django) from a git repo.
+
+    Pipeline: install Python + git → clone → venv → pip install
+    requirements + gunicorn → migrate → collectstatic → gunicorn systemd
+    unit → reverse proxy (Caddy/nginx) → open 80/443. Migrations and
+    collectstatic tolerate failure (not every repo uses manage.py / the
+    default wsgi module) so the install completes even for atypical layouts.
+    """
+    path = f"{ROOT}/{site_name}"
+    src = f"{path}/src"
+    venv = f"{path}/venv"
+    wsgi = gen.wsgi_module or "config.wsgi:application"
+    safe = shlex.quote(site_name)
+    steps: list[Step] = [
+        Step("Install Python + git",
+             f"DEBIAN_FRONTEND=noninteractive apt-get update -qq && {gen.runtime_install_cmd}",
+             sudo=True),
+        Step(f"Create app directory {path}", mkdir_cmd(path), sudo=True),
+        Step(f"Clone repository {repo_url} (branch {branch})",
+             f"rm -rf {src} && git clone --depth 1 --branch {shlex.quote(branch)} {shlex.quote(repo_url)} {src}",
+             sudo=True),
+        Step("Create Python virtualenv", f"python3 -m venv {venv}", sudo=True),
+        Step("Install dependencies (requirements.txt + gunicorn)",
+             f"cd {src} && {venv}/bin/pip install --upgrade pip wheel && "
+             f"({venv}/bin/pip install -r requirements.txt gunicorn 2>&1 | tail -20)",
+             sudo=True, ignore_failure=True),
+        Step("Run database migrations",
+             f"cd {src} && {venv}/bin/python manage.py migrate 2>&1 | tail -20",
+             sudo=True, ignore_failure=True),
+        Step("Collect static files",
+             f"cd {src} && {venv}/bin/python manage.py collectstatic --noinput 2>&1 | tail -10",
+             sudo=True, ignore_failure=True),
+        Step(f"Create gunicorn service '{site_name}'",
+             systemd_unit(site_name,
+                          f"{venv}/bin/gunicorn --workers 3 --bind 127.0.0.1:8000 {wsgi}",
+                          working_dir=src, description=f"Django app {site_name}"),
+             sudo=True),
+        Step(f"Enable + start gunicorn", f"systemctl enable --now {safe}", sudo=True),
+    ]
+    if use_caddy:
+        block = f"{domain} {{\n  reverse_proxy 127.0.0.1:8000\n}}\n"
+        steps.append(Step(f"Add Caddy reverse-proxy block for {domain}",
+                          f"mkdir -p /etc/caddy && touch /etc/caddy/Caddyfile && "
+                          f"cat >> /etc/caddy/Caddyfile <<'CADDY'\n{block}CADDY", sudo=True))
+        steps.append(Step("Reload Caddy",
+                          "(systemctl restart caddy || systemctl reload caddy || "
+                          "docker restart caddy 2>/dev/null) || true", sudo=True))
+    else:
+        block = (
+            f"server {{\n"
+            f"  listen 80;\n  listen [::]:80;\n  server_name {domain};\n"
+            f"  location / {{\n"
+            f"    proxy_pass http://127.0.0.1:8000;\n"
+            f"    proxy_set_header Host $host;\n"
+            f"    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+            f"    proxy_set_header X-Forwarded-Proto $scheme;\n"
+            f"  }}\n}}\n"
+        )
+        conf = f"/etc/nginx/sites-available/{site_name}"
+        steps.append(Step(f"Add nginx server block for {domain}",
+                          f"mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled && "
+                          f"cat > {conf} <<'NGINX'\n{block}NGINX && "
+                          f"ln -sf {conf} /etc/nginx/sites-enabled/{site_name} && nginx -t", sudo=True))
+        steps.append(Step("Reload nginx",
+                          "systemctl reload nginx || nginx -s reload || true", sudo=True))
+    steps.append(Step("Open HTTP/HTTPS ports", open_ports_cmd([80, 443]), sudo=True, ignore_failure=True))
+    steps.append(Step("Verify: gunicorn is active", f"systemctl is-active {safe}", sudo=False))
+    return steps
+
+
 def deploy_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch: str,
                  domain: str, use_caddy: bool = True) -> list[Step]:
     """Build the deploy pipeline as a list of Step objects.
 
     Each step runs in the shared runsheet so the user sees streaming output.
-    The pipeline: install runtime → clone repo → build → stage output →
-    write web server config → reload web server.
+    For ``kind="app"`` generators (Django) this is a long-running app under
+    gunicorn + reverse proxy; otherwise the pipeline is: install runtime →
+    clone repo → build → stage output → write web server config → reload.
     """
+    if gen.kind == "app":
+        return _deploy_app_steps(site_name, gen, repo_url, branch, domain, use_caddy)
     path = f"{ROOT}/{site_name}"
     src = f"{path}/src"
     output = f"{src}/{gen.output_dir}"
@@ -288,30 +391,45 @@ def deploy_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch: str,
 # here is one site generator (a template for a future site instance).
 # ---------------------------------------------------------------------------
 
-CATALOG: list[CatalogEntry] = [
-    CatalogEntry(
-        id=gen.id,
-        name=gen.name,
-        category="Static site generator",
-        description=gen.description,
-        long_description=gen.long_description,
-        icon=gen.icon,
-        ram_mb=gen.ram_mb,
-        disk_mb=gen.disk_mb,
-        cpu_cores=gen.cpu_cores,
+def _catalog_entry_for(gen: SiteGenerator) -> CatalogEntry:
+    """Build the catalog entry for a generator. Static generators have no
+    lifecycle (the web server just serves files); app generators (Django)
+    run under a gunicorn systemd service named after the site slug, so they
+    get start/stop/status/logs using the {name} placeholder."""
+    if gen.kind == "app":
+        return CatalogEntry(
+            id=gen.id, name=gen.name, category="Dynamic app (Python)",
+            description=gen.description, long_description=gen.long_description,
+            icon=gen.icon, ram_mb=gen.ram_mb, disk_mb=gen.disk_mb, cpu_cores=gen.cpu_cores,
+            ports=[80, 443],
+            port_notes={"80/tcp": "HTTP (reverse proxy → gunicorn :8000)",
+                        "443/tcp": "HTTPS (Caddy auto-cert → gunicorn :8000)"},
+            homepage=gen.homepage, license=gen.license,
+            install_method=gen.runtime,
+            install_steps=[],   # filled in per-instance by deploy_steps()
+            start_cmd="systemctl start {name}",
+            stop_cmd="systemctl stop {name}",
+            status_cmd="systemctl is-active {name}",
+            logs_cmd="journalctl -u {name} -n 200 --no-pager",
+            config_files=[],
+            notes=gen.notes, tags=[gen.runtime, "app"],
+        )
+    return CatalogEntry(
+        id=gen.id, name=gen.name, category="Static site generator",
+        description=gen.description, long_description=gen.long_description,
+        icon=gen.icon, ram_mb=gen.ram_mb, disk_mb=gen.disk_mb, cpu_cores=gen.cpu_cores,
         ports=[80, 443],
         port_notes={"80/tcp": "HTTP (Let's Encrypt challenge + redirect)",
                     "443/tcp": "HTTPS (Caddy auto-cert)"},
-        homepage=gen.homepage,
-        license=gen.license,
+        homepage=gen.homepage, license=gen.license,
         install_method=gen.runtime,
         install_steps=[],   # filled in per-instance by deploy_steps()
         config_files=[],
-        notes=gen.notes,
-        tags=[gen.runtime],
+        notes=gen.notes, tags=[gen.runtime],
     )
-    for gen in GENERATORS
-]
+
+
+CATALOG: list[CatalogEntry] = [_catalog_entry_for(gen) for gen in GENERATORS]
 
 
 def by_id(entry_id: str) -> CatalogEntry | None:

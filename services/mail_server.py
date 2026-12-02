@@ -388,6 +388,74 @@ CATALOG: list[CatalogEntry] = [
         ),
         tags=["docker", "outbound", "transactional"],
     ),
+
+    # ---- Docker Mailserver (DMS) — the popular single-image all-in-one ----
+    CatalogEntry(
+        id="docker-mailserver",
+        name="Docker Mailserver (DMS)",
+        category="Full stack (Docker)",
+        description="Popular single-image all-in-one mail server — Postfix, Dovecot, Rspamd, ClamAV, DKIM.",
+        long_description=(
+            "Docker Mailserver (DMS) is a production-ready, single-container all-in-one mail server. It bundles "
+            "Postfix (SMTP), Dovecot (IMAP), Rspamd (spam), ClamAV (antivirus), OpenDKIM, and a `setup.sh` CLI "
+            "for accounts, domains, aliases, and DKIM keys. Far lighter than Mailcow (one container vs a dozen), "
+            "with auto- Let's Encrypt via Traefik or the built-in ACME. The most popular DIY mail server on "
+            "GitHub."),
+        icon="MARK_EMAIL_READ",
+        ram_mb=2048, disk_mb=10000, cpu_cores=1.0,
+        ports=MAIL_PORTS,
+        port_notes=PORT_PURPOSES,
+        homepage="https://docker-mailserver.github.io/docker-mailserver/latest/",
+        license="MIT",
+        install_method="docker",
+        install_steps=[
+            Step("Install dependencies (Docker + git + curl)",
+                 "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                 "DEBIAN_FRONTEND=noninteractive apt-get install -y git curl jq && "
+                 "(docker --version || curl -fsSL https://get.docker.com | sh)",
+                 sudo=True),
+            Step(f"Create install directory {ROOT}/docker-mailserver",
+                 mkdir_cmd(f"{ROOT}/docker-mailserver"), sudo=True),
+            Step("Fetch official compose.yaml + mailserver.env",
+                 f"cd {ROOT}/docker-mailserver && "
+                 "curl -fsSL https://raw.githubusercontent.com/docker-mailserver/docker-mailserver/master/compose.yaml -o compose.yaml && "
+                 "curl -fsSL https://raw.githubusercontent.com/docker-mailserver/docker-mailserver/master/mailserver.env -o mailserver.env",
+                 sudo=True),
+            Step("Create config + data directories",
+                 f"mkdir -p {ROOT}/docker-mailserver/docker-data/state "
+                 f"{ROOT}/docker-mailserver/docker-data/mail-logs "
+                 f"{ROOT}/docker-mailserver/docker-data/rspamd",
+                 sudo=True),
+            Step(f"Set the mail hostname in mailserver.env (edit later via Manage)",
+                 f"cd {ROOT}/docker-mailserver && "
+                 "grep -q '^OVERRIDE_HOSTNAME=' mailserver.env && "
+                 "sed -i 's|^OVERRIDE_HOSTNAME=.*|OVERRIDE_HOSTNAME=mail.example.org|' mailserver.env || "
+                 "echo 'OVERRIDE_HOSTNAME=mail.example.org' >> mailserver.env",
+                 sudo=True),
+            Step("Pull image",
+                 f"cd {ROOT}/docker-mailserver && docker compose pull", sudo=True),
+            Step("Open mail ports (25, 80, 443, 110, 143, 465, 587, 993, 995)",
+                 open_mail_ports_cmd(), sudo=True, ignore_failure=True),
+            Step("Start Docker Mailserver",
+                 f"cd {ROOT}/docker-mailserver && docker compose up -d", sudo=True),
+            Step("Verify: container is up",
+                 "docker compose -f /opt/takvps-mail/docker-mailserver/compose.yaml ps", sudo=False),
+        ],
+        start_cmd=f"cd {ROOT}/docker-mailserver && docker compose up -d",
+        stop_cmd=f"cd {ROOT}/docker-mailserver && docker compose down",
+        status_cmd="docker compose -f /opt/takvps-mail/docker-mailserver/compose.yaml ps",
+        logs_cmd="docker compose -f /opt/takvps-mail/docker-mailserver/compose.yaml logs --tail 200",
+        config_files=[f"{ROOT}/docker-mailserver/mailserver.env",
+                      f"{ROOT}/docker-mailserver/compose.yaml"],
+        notes=(
+            "CRITICAL preflight: (1) Port 25 must be unblocked by your hosting provider. (2) Set the server's "
+            "reverse DNS (rDNS/PTR) to your mail hostname. (3) Edit mailserver.env and set OVERRIDE_HOSTNAME to "
+            "mail.yourdomain.org (use Manage → Open in editor). (4) Add an account after start: "
+            "`docker exec mailserver setup email add user@example.com`. (5) Fetch the DKIM key with "
+            "`docker exec mailserver setup config dkim` and publish it in DNS."
+        ),
+        tags=["docker", "popular", "all-in-one"],
+    ),
 ]
 
 

@@ -1312,6 +1312,220 @@ CATALOG: list[CatalogEntry] = [
            tags=["lightweight", "utility"]),
 ]
 
+# ============================================================================
+# ADDITIONAL APPS (media / databases / dev / project-mgmt / utilities)
+# All single-container official Docker images, restart=unless-stopped.
+# ============================================================================
+CATALOG += [
+    # ---------------- MEDIA ----------------
+    _entry("audiobookshelf", "Audiobookshelf", "Media server", icon="AUDIO_FILE",
+           description="Self-hosted audiobook and podcast server with apps, sync, and a polished web UI.",
+           long_description=(
+               "Audiobookshelf is a self-hosted audiobook and podcast server. It tracks listening progress, "
+               "syncs across devices, auto-fetches metadata and covers, and has native Android/iOS apps plus a "
+               "clean web player. The best open-source equivalent to Audible for audiobook lovers."),
+           ram_mb=512, disk_mb=2000, cpu_cores=1.0,
+           ports=[13378], port_notes={"13378/tcp": "Web UI + API"},
+           image="ghcr.io/advplyr/audiobookshelf:latest",
+           volumes={f"{ROOT}/audiobookshelf/config": "/config",
+                    f"{ROOT}/audiobookshelf/metadata": "/metadata",
+                    f"{ROOT}/audiobookshelf/audiobooks": "/audiobooks"},
+           env={},
+           homepage="https://www.audiobookshelf.org", license="GPLv3",
+           notes="Point the library folder at where your audiobooks/podcasts live. Mobile apps connect to "
+                 "http://YOUR-SERVER:13378.",
+           tags=["media", "popular"], extra="--restart unless-stopped"),
+
+    _entry("kavita", "Kavita", "Books / comics", icon="MENU_BOOK",
+           description="Fast self-hosted digital library for manga, comics, and books. Built-in reader.",
+           long_description=(
+               "Kavita is a self-hosted digital library built for manga, comics, and books. It has a fast "
+               "built-in web reader (continuous scrolling, double-page), smart metadata, reading lists, and "
+               "user accounts with age restrictions. The modern alternative to Komga for comic/manga readers."),
+           ram_mb=256, disk_mb=1000, cpu_cores=0.5,
+           ports=[5000], port_notes={"5000/tcp": "Web UI"},
+           image="jvmilazz0/kavita:latest",
+           volumes={f"{ROOT}/kavita/data": "/kavita/config"},
+           env={},
+           homepage="https://www.kavitareader.com", license="GPLv3",
+           notes="Add your manga/comic folders as libraries from the web UI. The /kavita/config volume holds "
+                 "the DB and settings.",
+           tags=["media", "books"], extra="--restart unless-stopped"),
+
+    _entry("jellyseerr", "Jellyseerr", "Media requests", icon="LIVE_TV",
+           description="Request-management companion for Jellyfin/Plex — discover, request, track media.",
+           long_description=(
+               "Jellyseerr is a free, open-source request management and media discovery tool that complements "
+               "Jellyfin or Plex. Users browse posters, request movies/series, and Jellyseerr talks to your "
+               "media server (and *arr stack) to fetch and track them. The fork of Overseerr with extra "
+               "Jellyfin support."),
+           ram_mb=512, disk_mb=1000, cpu_cores=0.5,
+           ports=[5055], port_notes={"5055/tcp": "Web UI"},
+           image="fallenbagel/jellyseerr:latest",
+           volumes={f"{ROOT}/jellyseerr/config": "/app/config"},
+           env={},
+           homepage="https://github.com/Fallenbagel/Jellyseerr", license="MIT",
+           notes="After install, point Jellyseerr at your Jellyfin/Plex server and (optionally) Sonarr/Radarr.",
+           tags=["media", "requests"], extra="--restart unless-stopped"),
+
+    # ---------------- DATABASES ----------------
+    _entry("postgres", "PostgreSQL", "Database", icon="STORAGE",
+           description="The world's most advanced open-source relational database. Production-grade, SQL.",
+           long_description=(
+               "PostgreSQL is the leading open-source relational database, renowned for reliability, feature "
+               "robustness, and standards compliance. Used by everyone from solo devs to giants. Run your own "
+               "Postgres instance for apps that need a real SQL database (Django, Redmine, Nextcloud, ...)."),
+           ram_mb=256, disk_mb=1000, cpu_cores=0.5,
+           ports=[5432], port_notes={"5432/tcp": "PostgreSQL wire protocol"},
+           image="postgres:16",
+           volumes={f"{ROOT}/postgres/data": "/var/lib/postgresql/data"},
+           env={"POSTGRES_PASSWORD": "changeme", "POSTGRES_USER": "takvps",
+                "POSTGRES_DB": "app"},
+           homepage="https://www.postgresql.org", license="PostgreSQL License",
+           config_files=[],
+           notes="CHANGE THE PASSWORD: the default is 'changeme' — recreate the container with a new "
+                 "POSTGRES_PASSWORD before exposing port 5432. For production, keep 5432 on the LAN only.",
+           tags=["database", "official"], extra="--restart unless-stopped"),
+
+    _entry("mariadb", "MariaDB", "Database", icon="STORAGE",
+           description="Fast, drop-in MySQL replacement. The default SQL DB for most LAMP/LEMP stacks.",
+           long_description=(
+               "MariaDB is a community-developed, high-performance, drop-in replacement for MySQL. It's the "
+               "default relational database for most Linux stacks and powers countless web apps (WordPress, "
+               "Nextcloud, Redmine, ...). Run your own MariaDB instance and point your apps at it."),
+           ram_mb=256, disk_mb=1000, cpu_cores=0.5,
+           ports=[3306], port_notes={"3306/tcp": "MySQL/MariaDB wire protocol"},
+           image="mariadb:11",
+           volumes={f"{ROOT}/mariadb/data": "/var/lib/mysql"},
+           env={"MARIADB_ROOT_PASSWORD": "changeme", "MARIADB_DATABASE": "app",
+                "MARIADB_USER": "takvps", "MARIADB_PASSWORD": "changeme"},
+           homepage="https://mariadb.org", license="GPLv2",
+           config_files=[],
+           notes="CHANGE THE PASSWORDS: defaults are 'changeme'. Recreate the container with new values "
+                 "before exposing port 3306. Compatible with any MySQL client.",
+           tags=["database", "official"], extra="--restart unless-stopped"),
+
+    _entry("redis", "Redis", "Database / cache", icon="MEMORY",
+           description="In-memory key-value store — cache, session store, queue, pub/sub. Lightning fast.",
+           long_description=(
+               "Redis is an open-source, in-memory data structure store used as a database, cache, message "
+               "broker, and session store. Sub-millisecond reads/writes make it the standard cache layer "
+               "behind Django, Nextcloud, Mastodon, and most modern web apps. Pair it with Postgres/MariaDB."),
+           ram_mb=128, disk_mb=200, cpu_cores=0.25,
+           ports=[6379], port_notes={"6379/tcp": "Redis protocol"},
+           image="redis:7-alpine",
+           volumes={f"{ROOT}/redis/data": "/data"},
+           env={},
+           homepage="https://redis.io", license="RSALv2/SSPL (source-available)",
+           config_files=[],
+           notes="No password by default — bind to the LAN only, or set a password with `--requirepass` via "
+                 "the container's extra args. Data persists to /data (AOF + RDB).",
+           tags=["database", "cache"], extra="--restart unless-stopped"),
+
+    _entry("mongodb", "MongoDB", "Database", icon="STORAGE",
+           description="Leading document (NoSQL) database. JSON-like documents, flexible schemas.",
+           long_description=(
+               "MongoDB is the leading open-source document database. It stores data in flexible JSON-like "
+               "documents, which makes it a natural fit for apps with evolving schemas (content platforms, "
+               "analytics, IoT). Run your own MongoDB instance for apps that expect a document store."),
+           ram_mb=512, disk_mb=2000, cpu_cores=1.0,
+           ports=[27017], port_notes={"27017/tcp": "MongoDB wire protocol"},
+           image="mongo:7",
+           volumes={f"{ROOT}/mongodb/data": "/data/db"},
+           env={"MONGO_INITDB_ROOT_USERNAME": "root", "MONGO_INITDB_ROOT_PASSWORD": "changeme"},
+           homepage="https://www.mongodb.com", license="SSPL (source-available)",
+           config_files=[],
+           notes="CHANGE THE PASSWORD: default root password is 'changeme'. Recreate the container with new "
+                 "credentials before exposing port 27017.",
+           tags=["database", "nosql"], extra="--restart unless-stopped"),
+
+    # ---------------- DEVELOPMENT ----------------
+    _entry("it-tools", "IT-Tools", "Dev utilities", icon="CONSTRUCTION",
+           description="Handy dev toolkit — encoders, formatters, JWT/UUID/color converters, crypto. One page.",
+           long_description=(
+               "IT-Tools is a self-hosted collection of small, fast developer utilities: base64/URL/JWT "
+               "decoders, hash generators, UUID/nanoid makers, color converters, QR codes, regex testers, "
+               "cron explainers, and dozens more. Runs entirely client-side, so it's a great always-on "
+               "bookmark for your team's browser."),
+           ram_mb=64, disk_mb=100, cpu_cores=0.1,
+           ports=[80], port_notes={"80/tcp": "Web UI"},
+           image="corentinth/it-tools:latest",
+           volumes={},
+           env={},
+           homepage="https://github.com/CorentinTh/it-tools", license="GPLv3",
+           notes="Stateless — runs in the browser, no data stored server-side. Great behind a reverse proxy.",
+           tags=["dev", "lightweight"], extra="--restart unless-stopped"),
+
+    # ---------------- PROJECT MANAGEMENT ----------------
+    _entry("redmine", "Redmine", "Project management", icon="VIEW_KANBAN",
+           description="Battle-tested open-source project management + issue tracker. Flexible, extensible.",
+           long_description=(
+               "Redmine is a flexible, mature open-source project management and issue-tracking web app. "
+               "Multiple projects, per-project roles, time tracking, Gantt + calendar views, wiki, forums, "
+               "and a huge plugin ecosystem. The reliable workhorse for teams that want full control over "
+               "their PM tool."),
+           ram_mb=512, disk_mb=1000, cpu_cores=1.0,
+           ports=[3000], port_notes={"3000/tcp": "Web UI"},
+           image="redmine:latest",
+           volumes={f"{ROOT}/redmine/files": "/usr/src/redmine/files"},
+           env={},
+           homepage="https://www.redmine.org", license="GPLv2",
+           notes="Runs on SQLite out of the box. For production, point REDMINE_DB_* env vars at a separate "
+                 "PostgreSQL or MariaDB container for performance and durability.",
+           tags=["pm", "issues"], extra="--restart unless-stopped"),
+
+    # ---------------- OTHER UTILITIES ----------------
+    _entry("memos", "Memos", "Notes", icon="EDIT_NOTE",
+           description="Lightweight, self-hosted memo hub — quick thoughts + Markdown, Twitter-style timeline.",
+           long_description=(
+               "Memos is a lightweight, self-hosted memo hub. Capture quick ideas and notes in Markdown with "
+               "a clean, Twitter-style timeline of your thoughts. Tags, search, sharing, and a REST API. "
+               "Perfect personal scratchpad that you fully own — the fast, private alternative to Notion's "
+               "quick-capture."),
+           ram_mb=128, disk_mb=200, cpu_cores=0.25,
+           ports=[5230], port_notes={"5230/tcp": "Web UI"},
+           image="neosmemo/memos:latest",
+           volumes={f"{ROOT}/memos": "/var/opt/memos"},
+           env={},
+           homepage="https://www.usememos.com", license="MIT",
+           notes="First run creates an admin account from the web UI. Data lives in /var/opt/memos.",
+           tags=["notes", "lightweight"], extra="--restart unless-stopped"),
+
+    _entry("wallabag", "Wallabag", "Read-it-later", icon="ARTICLE",
+           description="Self-hosted read-it-later — save articles, strip clutter, read offline. Pocket alt.",
+           long_description=(
+               "Wallabag is a self-hosted read-it-later application. Save web articles (via browser extension, "
+               "bookmarklet, or the mobile app), Wallabag extracts the clean text, and you read them later "
+               "without ads or clutter. Supports tags, annotations, RSS export, and offline reading. The "
+               "open-source alternative to Pocket."),
+           ram_mb=512, disk_mb=1000, cpu_cores=1.0,
+           ports=[80], port_notes={"80/tcp": "Web UI"},
+           image="wallabag/wallabag:latest",
+           volumes={f"{ROOT}/wallabag/data": "/var/www/wallabag/data",
+                    f"{ROOT}/wallabag/images": "/var/www/wallabag/web/assets/images"},
+           env={"SYMFONY__ENV__DOMAIN_NAME": "http://localhost"},
+           homepage="https://www.wallabag.org", license="MIT",
+           notes="Set SYMFONY__ENV__DOMAIN_NAME to your real URL before first run. Uses SQLite by default; "
+                 "for production point it at a Postgres/MariaDB container.",
+           tags=["readitlater"], extra="--restart unless-stopped"),
+
+    _entry("linkding", "Linkding", "Bookmarks", icon="BOOKMARK",
+           description="Lightweight self-hosted bookmark manager. Tag, search, archive — no tracking.",
+           long_description=(
+               "Linkding is a lightweight, self-hosted bookmark manager. Save links via a bookmarklet or the "
+               "web UI, tag them, search them, and optionally auto-archive a readable copy. Built-in "
+               "accounts, an API, and a tiny resource footprint. The clean, fast, privacy-respecting "
+               "alternative to Pinboard/Raindrop."),
+           ram_mb=128, disk_mb=200, cpu_cores=0.25,
+           ports=[9090], port_notes={"9090/tcp": "Web UI"},
+           image="sissbruecker/linkding:latest",
+           volumes={f"{ROOT}/linkding/data": "/etc/linkding/data"},
+           env={},
+           homepage="https://github.com/sissbruecker/linkding", license="MIT",
+           notes="Create an admin account from the web UI on first run. Uses SQLite out of the box.",
+           tags=["bookmarks", "lightweight"], extra="--restart unless-stopped"),
+]
+
 
 def by_id(entry_id: str) -> CatalogEntry | None:
     for e in CATALOG:
