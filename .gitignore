@@ -3,3 +3,8 @@ node_modules/
 __pycache__/
 *.pyc
 *.pyo
+
+# v1.7 build artifacts
+build/
+*.log
+download/

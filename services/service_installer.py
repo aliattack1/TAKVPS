@@ -35,7 +35,7 @@ from storage.settings import data_dir
 
 # Tools that use this framework. Used by the Tools hub to render dynamic
 # tiles and by the shell to route "manage this instance" taps.
-TOOLS = ("game_servers", "selfhosted", "mail", "static_sites")
+TOOLS = ("game_servers", "selfhosted", "mail", "static_sites", "hardening", "stacks")
 
 
 @dataclass
@@ -123,6 +123,8 @@ class CatalogEntry:
     notes: str = ""                  # extra warnings / setup tips
     # Tags for filtering the catalog (e.g. "official", "lightweight", "mods").
     tags: list[str] = field(default_factory=list)
+    # v1.7: probe the app's HTTP endpoint (web apps with a UI), not game/DB ports.
+    http_probe: bool = False
 
 
 @dataclass
@@ -224,6 +226,18 @@ def open_ports_cmd(ports: list[int], ssh_port: int = 22) -> str:
         f"ufw allow {ssh_port}/tcp && " + " && ".join(allow) + " && "
         "(ufw status | grep -q 'Status: active' || yes | ufw enable)"
     )
+
+
+def http_probe_cmd(port: int) -> str:
+    """curl an app's HTTP endpoint on 127.0.0.1 and print just the status code.
+
+    Used by the instance manager's Status tab to tell 'container running' from
+    'service actually serving'. `-sS` is quiet but shows errors; `--max-time 4`
+    so a hung app doesn't stall the status refresh; `-w '%{http_code}'` prints
+    the code (000 on connection failure). Read-only.
+    """
+    return (f"curl -sS --max-time 4 -o /dev/null -w '%{{http_code}}' "
+            f"http://127.0.0.1:{port}/")
 
 
 def mkdir_cmd(path: str) -> str:

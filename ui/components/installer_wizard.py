@@ -25,7 +25,9 @@ server before the install sheet runs.
 from __future__ import annotations
 
 import json
+import posixpath
 import shlex
+import time
 from typing import Awaitable, Callable, Optional
 
 import flet as ft
@@ -33,10 +35,11 @@ import flet as ft
 from core.errors import TakError
 from services.i18n import translate
 from services.runner import Step
+from services.backups import archive_command
 from services.service_installer import (CatalogEntry, ConfigFile, ContentDir,
                                         Instance, InstanceStore,
-                                        apply_config_updates, new_instance_id,
-                                        parse_properties, substitute)
+                                        apply_config_updates, http_probe_cmd,
+                                        new_instance_id, parse_properties, substitute)
 from ui import theme
 from ui.components.common import card, empty_state, status_pill, toast
 from ui.components.runsheet import run_in_sheet
@@ -172,6 +175,14 @@ class InstallerWizard:
                     inst._status = (r.stdout or r.stderr).strip()[:80]  # type: ignore[attr-defined]
                 except Exception:  # noqa: BLE001
                     inst._status = ""  # type: ignore[attr-defined]
+            # v1.7: HTTP health probe for web apps (http_probe set on the entry).
+            if entry and entry.http_probe and inst.ports:
+                try:
+                    r = await self.ctx.safe_run(http_probe_cmd(inst.ports[0]), timeout=8)
+                    code = (r.stdout or "").strip().strip("'")
+                    inst._http = code or "000"  # type: ignore[attr-defined]
+                except Exception:  # noqa: BLE001
+                    inst._http = ""  # type: ignore[attr-defined]
         self.render()
 
     # ---- rendering ----
@@ -191,6 +202,7 @@ class InstallerWizard:
         if insts:
             cols.append(ft.Text(self._t("Your instances ({n})").format(n=len(insts)),
                                 size=16, weight=ft.FontWeight.W_600))
+            cols.append(self._bulk_bar(insts))
             for inst in insts:
                 cols.append(self._instance_card(inst))
         else:
@@ -331,6 +343,69 @@ class InstallerWizard:
             ], spacing=0, wrap=True),
         ], spacing=6)
         return card(body, padding=theme.SPACE)
+
+    # ---- v1.7 bulk operations across all instances on this server ----
+    def _bulk_bar(self, insts: list[Instance]) -> ft.Control:
+        _t = self._t
+        return ft.Row([
+            ft.TextButton(_t("Restart all"), icon=ft.Icons.RESTART_ALT,
+                          on_click=lambda _: self.page.run_task(self._bulk, "restart", insts)),
+            ft.TextButton(_t("Stop all"), icon=ft.Icons.STOP_CIRCLE_OUTLINED,
+                          on_click=lambda _: self.page.run_task(self._bulk, "stop", insts)),
+            ft.TextButton(_t("Update all"), icon=ft.Icons.DOWNLOAD,
+                          on_click=lambda _: self.page.run_task(self._bulk, "update", insts)),
+            ft.TextButton(_t("Back up all"), icon=ft.Icons.BACKUP,
+                          on_click=lambda _: self.page.run_task(self._bulk, "backup", insts)),
+        ], spacing=4, wrap=True)
+
+    def _bulk_steps(self, kind: str, insts: list[Instance]) -> list[Step]:
+        """Build the runsheet steps for a bulk action over `insts`."""
+        steps: list[Step] = []
+        for inst in insts:
+            entry = self.module.by_id(inst.catalog_id)
+            if not entry:
+                continue
+            if kind == "stop" and entry.stop_cmd:
+                steps.append(Step(f"Stop {inst.name}", substitute(entry.stop_cmd, inst), sudo=True))
+            elif kind == "restart":
+                if entry.stop_cmd:
+                    steps.append(Step(f"Stop {inst.name}", substitute(entry.stop_cmd, inst),
+                                     sudo=True, ignore_failure=True))
+                if entry.start_cmd:
+                    steps.append(Step(f"Start {inst.name}", substitute(entry.start_cmd, inst), sudo=True))
+            elif kind == "update":
+                # Re-running install_steps is idempotent for Docker entries
+                # (docker rm -f + run pulls the latest image, same volumes/env).
+                for s in entry.install_steps:
+                    steps.append(Step(f"{inst.name}: {s.name}", substitute(s.cmd, inst),
+                                      sudo=s.sudo, ignore_failure=s.ignore_failure))
+            elif kind == "backup":
+                home = self.ctx.ssh.home if self.ctx.ssh.status.value == "connected" else "/root"
+                dest = posixpath.join(home, "takvps-backups")
+                try:
+                    cmd, _p = archive_command(inst.install_path, dest, inst.name, time.time(), [])
+                    steps.append(Step(f"Backup {inst.name}", cmd, sudo=True))
+                except ValueError:
+                    pass  # invalid path — skip this instance
+        return steps
+
+    async def _bulk(self, kind: str, insts: list[Instance]) -> None:
+        _t = self._t
+        steps = self._bulk_steps(kind, insts)
+        if not steps:
+            toast(self.page, _t("Nothing to do for these instances."))
+            return
+        names = {"restart": _t("Restart all"), "stop": _t("Stop all"),
+                 "update": _t("Update all"), "backup": _t("Back up all")}[kind]
+        body = _t("{n} instance(s): {list}").format(
+            n=len(insts), list=", ".join(i.name for i in insts)[:300])
+        if not await self.ctx.ask_yes_no(f"{names}?", body, names):
+            return
+        rep = await run_in_sheet(self.ctx, names, steps,
+                                 {"kind": f"bulk-{kind}", "risk": "writes"})
+        if rep and rep.ok:
+            toast(self.page, _t("Done."))
+        await self.load()
 
     # ---- detail dialog ----
     def _open_detail(self, entry: CatalogEntry) -> None:
@@ -663,10 +738,15 @@ class InstallerWizard:
         pill = status_pill(status or "unknown")
         port_row = (", ".join(str(p) for p in inst.ports) if inst.ports
                     else _t("(no port)"))
-        return [
+        items: list[ft.Control] = [
             ft.Row([ft.Text(_t("State"), size=12, opacity=0.7, expand=True), pill], spacing=8),
             ft.Row([ft.Text(_t("Port"), size=12, opacity=0.7, expand=True),
                     ft.Text(port_row, size=12, weight=ft.FontWeight.W_600, font_family="monospace")]),
+        ]
+        # v1.7: HTTP health probe row for web apps (set via entry.http_probe).
+        if entry.http_probe and inst.ports:
+            items.append(self._http_row(getattr(inst, "_http", "") or ""))
+        items += [
             ft.Row([ft.Text(_t("Install path"), size=12, opacity=0.7, expand=True),
                     ft.Text(inst.install_path, size=11, font_family="monospace",
                             overflow=ft.TextOverflow.ELLIPSIS, max_lines=1, expand=True)],
@@ -683,6 +763,22 @@ class InstallerWizard:
                               on_click=lambda _, i=inst: self._show_logs(i)),
             ], spacing=4, wrap=True),
         ]
+        return items
+
+    def _http_row(self, code: str) -> ft.Control:
+        """Colored 'HTTP health' row: green 2xx, amber 3xx/4xx, red 5xx/000, grey unknown."""
+        _t = self._t
+        col = ft.Colors.GREY
+        label = code or "—"
+        if code == "000":
+            col, label = ft.Colors.RED, _t("no response")
+        elif code.isdigit():
+            n = int(code)
+            col = (ft.Colors.GREEN if 200 <= n < 300 else
+                   ft.Colors.AMBER if 300 <= n < 500 else ft.Colors.RED)
+        return ft.Row([ft.Text(_t("HTTP health"), size=12, opacity=0.7, expand=True),
+                       ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=col,
+                               font_family="monospace")], spacing=8)
 
     # ---- Config section ----
     def _config_items(self, inst: Instance, entry: CatalogEntry) -> list[ft.Control]:

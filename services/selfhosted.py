@@ -61,6 +61,8 @@ def _entry(entry_id: str, name: str, category: str, *, icon: str,
         config_files=config_files or [f"{ROOT}/{entry_id}/config"],
         notes=notes,
         tags=tags or ["docker"],
+        # v1.7: web apps get an HTTP health probe; databases don't (no HTTP UI).
+        http_probe=(category != "Database"),
     )
 
 

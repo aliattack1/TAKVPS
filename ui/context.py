@@ -154,6 +154,19 @@ class AppContext:
         del self.alert_history[50:]
         self._alert_count += 1     # increment badge
         self.notify(a.title, a.detail)
+        # v1.7: deliver to outbound channels (Telegram/Discord/ntfy/...).
+        # Fire-and-forget so a slow webhook never blocks the alert loop.
+        if getattr(self.store.data, "alert_channels", None):
+            self.page.run_task(self._dispatch_alerts, a)
+
+    async def _dispatch_alerts(self, a: Alert) -> None:
+        try:
+            from services import notifiers
+            chans = [notifiers.decrypt_config(c, self.vault)
+                     for c in self.store.data.alert_channels]
+            await notifiers.dispatch(a, chans)
+        except Exception:  # noqa: BLE001
+            pass
 
     def notify(self, title: str, body: str) -> None:
         """In-app notification (always). OS-level notifications need a plugin Flet doesn't ship by default;

@@ -48,6 +48,10 @@ class Settings:
     alerts_enabled: bool = False
     alert_interval: int = 60
     alert_services: list[str] = field(default_factory=list)
+    # Outbound alert channels (v1.7): list of {kind, name, enabled, config}.
+    # Secrets inside `config` are stored encrypted in the vault by the UI;
+    # this list holds the channel definitions (with encrypted token blobs).
+    alert_channels: list = field(default_factory=list)
     editor_font_size: int = 14
     terminal_font_size: int = 12
     terminal_auto_scroll: bool = True   # always scroll terminal to bottom on new output
@@ -69,6 +73,14 @@ class Settings:
     thr_ram: list[int] = field(default_factory=lambda: [80, 92])
     thr_disk: list[int] = field(default_factory=lambda: [80, 92])
     known_hosts: dict[str, str] = field(default_factory=dict)
+    # Off-server backup destinations (v1.7): list of {kind, name, config, enabled}.
+    # Secrets inside `config` are stored encrypted in the vault.
+    backup_destinations: list = field(default_factory=list)
+    # DNS providers (v1.7): list of {kind, name, config} for the DNS records manager.
+    # Tokens/keys inside `config` are stored encrypted in the vault.
+    dns_providers: list = field(default_factory=list)
+    # Onboarding (v1.7): step ids the user marked done in the first-run checklist.
+    onboarding_done: list = field(default_factory=list)
 
 
 class SettingsStore:

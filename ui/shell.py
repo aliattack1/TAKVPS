@@ -53,9 +53,16 @@ from .pages.game_servers import game_servers_page
 from .pages.selfhosted import selfhosted_page
 from .pages.mail import mail_page
 from .pages.static_sites import static_sites_page
+from .pages.hardening import hardening_page
+from .pages.certificates import certificates_page
+from .pages.dns import dns_page
+from .pages.stacks import stacks_page
+from .pages.profiles import profiles_page
+from .pages.onboarding import onboarding_page
+from .pages.statuspage import statuspage_page
 from .theme import PHONE_MAX_WIDTH, RADIUS, SPACE
 
-LIVE_KEYS = ("servers", "overview", "monitor", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "quick", "game_servers", "selfhosted", "mail", "static_sites")   # rebuilt on connection events
+LIVE_KEYS = ("servers", "overview", "monitor", "files", "snippets", "services", "cron", "packages", "docker", "nginx", "logs", "firewall", "processes", "network", "users", "activity", "fleet", "backups", "alerts", "health", "diskusage", "databases", "tunnels", "envedit", "wireguard", "k8s", "proxy", "quick", "game_servers", "selfhosted", "mail", "static_sites", "hardening", "certificates", "dns", "stacks", "profiles", "onboarding", "statuspage")   # rebuilt on connection events
 BOTTOM_SLOTS = 4
 PANEL_WIDTH = 400
 FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings", "files", "terminal",
@@ -63,7 +70,7 @@ FAB_KEYS = ("overview", "monitor", "servers", "tools", "settings", "files", "ter
             "logs", "firewall", "processes", "network", "users", "quick", "activity",
             "fleet", "backups", "alerts", "health", "diskusage", "databases",
             "tunnels", "envedit", "wireguard", "k8s", "proxy",
-            "game_servers", "selfhosted", "mail", "static_sites")
+            "game_servers", "selfhosted", "mail", "static_sites", "hardening", "certificates", "dns", "stacks", "profiles", "onboarding", "statuspage")
 # pages that show a badge count (key → count function name on ctx)
 BADGE_KEYS = {"alerts": "_alert_count", "activity": "_activity_count"}
 
@@ -136,6 +143,13 @@ class Shell:
             "selfhosted": Dest("selfhosted", _t("Self-Hosted Apps"), I.APPS, lambda: selfhosted_page(c)),
             "mail": Dest("mail", _t("Mail Server"), I.MAIL, lambda: mail_page(c)),
             "static_sites": Dest("static_sites", _t("Static Sites"), I.WEB, lambda: static_sites_page(c)),
+            "hardening": Dest("hardening", _t("Hardening"), I.SHIELD, lambda: hardening_page(c)),
+            "certificates": Dest("certificates", _t("Certificates"), I.VERIFIED_USER, lambda: certificates_page(c)),
+            "dns": Dest("dns", _t("DNS records"), I.DNS, lambda: dns_page(c)),
+            "stacks": Dest("stacks", _t("App Stacks"), I.VIEW_MODULE, lambda: stacks_page(c)),
+            "profiles": Dest("profiles", _t("Profiles"), I.DASHBOARD_CUSTOMIZE, lambda: profiles_page(c)),
+            "onboarding": Dest("onboarding", _t("Onboarding"), I.ROCKET_LAUNCH, lambda: onboarding_page(c)),
+            "statuspage": Dest("statuspage", _t("Status page"), I.PUBLIC, lambda: statuspage_page(c)),
             "tools": Dest("tools", _t("Tools"), I.APPS, lambda: tools_page(c)),
             "chat": Dest("chat", _t("AI assistant"), I.SMART_TOY, lambda: chat_page(c)),
             "settings": Dest("settings", _t("Settings"), I.SETTINGS, lambda: settings_page(c)),

@@ -24,6 +24,13 @@ TOOLS = [
     ("selfhosted", "Self-Hosted Apps", I.APPS, "One-tap install 50+ apps"),
     ("mail", "Mail Server", I.MAIL, "Mailcow / Mailu / Stalwart / Maddy"),
     ("static_sites", "Static Sites", I.WEB, "Deploy git repos to Caddy/nginx"),
+    ("hardening", "Hardening", I.SHIELD, "One-tap SSH, firewall, updates, rootkit checks"),
+    ("certificates", "Certificates", I.VERIFIED_USER, "List, renew, issue Let's Encrypt certs"),
+    ("dns", "DNS records", I.DNS, "Cloudflare / Porkbun / DigitalOcean"),
+    ("stacks", "App Stacks", I.VIEW_MODULE, "Multi-app compose: app + DB + cache"),
+    ("profiles", "Profiles", I.DASHBOARD_CUSTOMIZE, "Capture + replay a server's setup"),
+    ("onboarding", "Onboarding", I.ROCKET_LAUNCH, "Secure a fresh server step by step"),
+    ("statuspage", "Status page", I.PUBLIC, "Generate + deploy an HTML status page"),
     ("health", "Health score", I.HEALTH_AND_SAFETY, "0-100 with fixes"),
     ("diskusage", "Disk usage", I.PIE_CHART, "What uses space + cleanup"),
     ("databases", "Databases", I.STORAGE, "MySQL, Postgres, SQLite, Redis"),
@@ -51,6 +58,8 @@ _INSTANCE_TILES = {
     "selfhosted": ("App", I.APPS, "selfhosted"),
     "mail": ("Mail", I.MAIL, "mail"),
     "static_sites": ("Site", I.WEB, "static_sites"),
+    "hardening": ("Hardening", I.SHIELD, "hardening"),
+    "stacks": ("Stack", I.VIEW_MODULE, "stacks"),
 }
 
 

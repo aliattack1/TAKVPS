@@ -39,6 +39,8 @@ class BackupsView:
         self.excl = ft.TextField(label=_t("Exclude (comma separated, optional)"), hint_text="*.log, node_modules, .cache")
         self.sudo = ft.Switch(label=_t("Read files as administrator (sudo)"), value=False)
         self.dl = ft.Switch(label=_t("Download to this phone when finished"), value=False)
+        self.dest_dd = ft.Dropdown(label=_t("Also upload to (off-server)"), value="local")
+        self._refresh_dests()
         self.sched = ft.Switch(label=_t("Also schedule it daily"), value=False, on_change=lambda _: self._sched_changed())
         self.hour = ft.TextField(label=_t("Hour"), value="3", width=90, keyboard_type=ft.KeyboardType.NUMBER, visible=False)
         self.minute = ft.TextField(label=_t("Minute"), value="0", width=90, keyboard_type=ft.KeyboardType.NUMBER, visible=False)
@@ -49,7 +51,10 @@ class BackupsView:
             ft.Text(_t("Backups"), size=22, weight=ft.FontWeight.W_600),
             ft.Text(_t("Creates a .tar.gz of a folder on the server (nothing is installed there). You can also download it to "
                        "this phone and schedule it with cron."), size=12, opacity=0.7),
-            self.src, self.name, self.dest, self.excl, self.sudo, self.dl, self.sched,
+            self.src, self.name, self.dest, self.excl, self.sudo, self.dl, self.dest_dd,
+            ft.TextButton(_t("Manage off-server destinations"), icon=ft.Icons.CLOUD_UPLOAD,
+                          on_click=lambda _: self._open_dest_dialog()),
+            self.sched,
             ft.Row([self.hour, self.minute]), self.keep,
             ft.FilledButton(_t("Back up now"), icon=ft.Icons.BACKUP, on_click=lambda _: self.page.run_task(self.run)),
             ft.Divider(), ft.Row([ft.Text(_t("Existing backups"), weight=ft.FontWeight.W_600, expand=True),
@@ -65,6 +70,124 @@ class BackupsView:
         src = (self.src.value or "").strip().rstrip("/") or "/"
         name = (self.name.value or "").strip() or posixpath.basename(src)
         return src, (self.dest.value or "").strip(), name, [x for x in (self.excl.value or "").split(",") if x.strip()]
+
+    # ---- off-server destinations (v1.7) ----
+    def _refresh_dests(self) -> None:
+        _t = self._t
+        opts = [ft.DropdownOption(key="local", text=_t("On the server only"))]
+        for i, d in enumerate(self.ctx.store.data.backup_destinations):
+            spec = B.dest_spec(d.get("kind", "local"))
+            kind_label = spec.label if spec else d.get("kind", "?")
+            opts.append(ft.DropdownOption(key=str(i), text=f"{d.get('name', kind_label)} ({kind_label})"))
+        self.dest_dd.options = opts
+        if self.dest_dd.value not in {o.key for o in opts}:
+            self.dest_dd.value = "local"
+
+    def _selected_dest(self):
+        key = self.dest_dd.value or "local"
+        if key == "local":
+            return None
+        try:
+            return self.ctx.store.data.backup_destinations[int(key)]
+        except (ValueError, IndexError):
+            return None
+
+    def _open_dest_dialog(self) -> None:
+        _t = self._t
+        s = self.ctx.store.data
+        rows: list[ft.Control] = []
+        for i, d in enumerate(s.backup_destinations):
+            spec = B.dest_spec(d.get("kind", "local"))
+            kind_label = spec.label if spec else d.get("kind", "?")
+
+            def edit(_e, idx=i):
+                self.page.pop_dialog()
+                self._open_dest_form(existing=s.backup_destinations[idx], idx=idx)
+
+            def delete(_e, idx=i):
+                s.backup_destinations.pop(idx)
+                self.ctx.store.save()
+                self.page.pop_dialog()
+                self._refresh_dests()
+                self._open_dest_dialog()
+
+            rows.append(ft.Container(border_radius=theme.RADIUS, padding=theme.SPACE,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                content=ft.Row([
+                    ft.Column([ft.Text(d.get("name", kind_label), weight=ft.FontWeight.W_600),
+                               ft.Text(kind_label, size=11, opacity=0.7)], expand=True, spacing=0),
+                    ft.TextButton(_t("Edit"), on_click=edit),
+                    ft.TextButton(_t("Delete"), on_click=delete),
+                ])))
+        rows.append(ft.FilledButton(_t("Add destination"), icon=ft.Icons.ADD,
+                     on_click=lambda _: (self.page.pop_dialog(), self._open_dest_form())))
+        if not s.backup_destinations:
+            rows.insert(0, ft.Text(_t("No off-server destinations yet. A backup that stays on the server "
+                                      "it backs up is not a backup — add an S3 / SFTP / rclone target."),
+                                   size=12, opacity=0.7))
+        self.page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text(_t("Off-server destinations"), weight=ft.FontWeight.W_600),
+            content=ft.Column(rows, tight=True, spacing=theme.SPACE_SM, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())]))
+
+    def _open_dest_form(self, existing=None, idx=None) -> None:
+        from .. import theme as th
+        _t = self._t
+        s = self.ctx.store.data
+        kind_dd = ft.Dropdown(label=_t("Type"), value=(existing or {}).get("kind", "rclone"),
+                              on_select=lambda _: _sync())
+        for sp in B.DEST_SPECS:
+            kind_dd.options.append(ft.DropdownOption(key=sp.kind, text=sp.label))
+        name_field = ft.TextField(label=_t("Name"), value=(existing or {}).get("name", ""),
+                                  border_radius=th.RADIUS_MD)
+        cfg_src = B.decrypt_dest_config(existing, self.ctx.vault).get("config", {}) if existing else {}
+        fields_col = ft.Column(spacing=th.SPACE_SM, controls=[])
+        field_map: dict[str, ft.TextField] = {}
+
+        def _sync():
+            sp = B.dest_spec(kind_dd.value or "rclone")
+            field_map.clear()
+            fields_col.controls = []
+            if not sp:
+                return
+            for key, label in sp.fields:
+                f = ft.TextField(label=_t(label), value=str(cfg_src.get(key, "")),
+                                 password=("key" in key),
+                                 border_radius=th.RADIUS_MD)
+                field_map[key] = f
+                fields_col.controls.append(f)
+            self.page.update()
+
+        _sync()
+
+        def save(_):
+            kind = kind_dd.value or "rclone"
+            cfg = {k: (f.value or "").strip() for k, f in field_map.items()}
+            dest = {"kind": kind, "name": (name_field.value or "").strip() or kind,
+                    "enabled": existing.get("enabled", True) if existing else True, "config": cfg}
+            err = B.validate_destination(dest)
+            if err:
+                toast(self.page, err, error=True)
+                return
+            dest = B.encrypt_dest_config(dest, self.ctx.vault)
+            if existing is not None and idx is not None:
+                s.backup_destinations[idx] = dest
+            else:
+                s.backup_destinations.append(dest)
+            self.ctx.store.save()
+            self.page.pop_dialog()
+            self._refresh_dests()
+            self._open_dest_dialog()
+
+        self.page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text(_t("Edit destination") if existing else _t("Add destination"),
+                          weight=ft.FontWeight.W_600),
+            content=ft.Column([kind_dd, name_field, fields_col], tight=True, spacing=th.SPACE_SM,
+                              scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton(_t("Cancel"), on_click=lambda _: self.page.pop_dialog()),
+                     ft.FilledButton(_t("Save"), on_click=save)]))
 
     # ---- list ----
     async def load(self) -> None:
@@ -120,14 +243,17 @@ class BackupsView:
             toast(self.page, _t("Not connected."), error=True)
             return
         src, dest, name, excl = self._opts()
+        dest_obj = self._selected_dest()
         try:
             cmd, remote = B.archive_command(src, dest, name, time.time(), excl)
+            upload_steps = B.build_upload_steps(dest_obj, remote, sudo=self.sudo.value) if dest_obj else []
             sched_line = None
             if self.sched.value:
                 expr = C.build_schedule("daily", hour=int(self.hour.value), minute=int(self.minute.value))
                 if (err := C.validate_schedule(expr)):
                     raise ValueError(err)
-                sched_line = (expr, B.cron_command(src, dest, name, excl, max(0, int(self.keep.value or 0))))
+                sched_line = (expr, B.cron_command_with_dest(
+                    src, dest, name, excl, max(0, int(self.keep.value or 0)), dest_obj))
         except ValueError as e:
             toast(self.page, str(e) if "must" in str(e) or "can't" in str(e) or "isn't" in str(e) or "outside" in str(e) or "needs" in str(e)
                   else _t("Check the numbers you entered."), error=True)
@@ -147,7 +273,8 @@ class BackupsView:
                 + ("\n" + _t("A daily cron job will also be added.") if sched_line else ""))
         if not await ctx.ask_yes_no(_t("Create backup?"), body, _t("Back up")):
             return
-        rep = await run_in_sheet(ctx, _t("Backup {name}").format(name=name), [Step("tar", cmd, sudo=self.sudo.value)],
+        steps = [Step("tar", cmd, sudo=self.sudo.value)] + upload_steps
+        rep = await run_in_sheet(ctx, _t("Backup {name}").format(name=name), steps,
                                  {"kind": "backup", "name": f"backup {name}", "command": cmd, "risk": "writes"})
         if rep is None or not rep.ok:
             return
