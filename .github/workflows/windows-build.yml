@@ -43,7 +43,18 @@ jobs:
           pip install flet flet-cli
 
       - name: Build Flet Windows app
-        run: flet build windows --verbose --yes
+        # Force UTF-8: Flet's CLI (via `rich`) prints a √ (U+221A) success
+        # glyph through the legacy Win32 console renderer, which encodes with
+        # the active code page (cp1252) and crashes with
+        # `UnicodeEncodeError: 'charmap' codec can't encode character '\u221a'`.
+        # PYTHONUTF8=1 + PYTHONIOENCODING=utf-8 switch Python to UTF-8, and
+        # `chcp 65001` sets the console code page to UTF-8 for the session.
+        env:
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: utf-8
+        run: |
+          chcp 65001
+          flet build windows --verbose --yes
 
       - name: Locate + zip the Release build
         shell: pwsh

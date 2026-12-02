@@ -42,6 +42,14 @@ COPY services/ ./services/
 COPY storage/ ./storage/
 COPY assets/ ./assets/
 
+# flet downloads the Flutter SDK to /root/flutter/<version> at build time —
+# it's a git repo. Git's safe-directory check (CVE-2022-24765) refuses to
+# operate on it (the extracted tree's ownership looks dubious to git), which
+# makes Flutter's internal git calls fail with exit code 128. Allow it
+# globally before the build so those calls succeed. (The builder runs as root
+# in an ephemeral container, so trusting all repos here is safe.)
+RUN git config --global --add safe.directory '*'
+
 # `--yes` accepts the Flutter SDK download. The static bundle lands in
 # /app/build/web (index.html + flutter.js + assets + Pyodide wheels).
 RUN flet build web --yes
