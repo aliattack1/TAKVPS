@@ -82,6 +82,64 @@ risk color language. Upgraded into a true command palette:
 - Persian translations for the new section/kind labels + legend strings, ZWNJ.
 - 16 new tests in `tests/test_palette_ux.py` (full suite: 902 passed).
 
+### Added — UI/UX polish batch (risk-spine completion + glanceability + states)
+A sustained pass extending the unified risk visual language to every surface
+where a command appears, plus glanceability, accessibility, and consistent
+loading/empty states across the 48-page app.
+
+**Risk spine — now unified end-to-end** (same `risk_badge` everywhere):
+- **Activity page** — `risk_badge` per log row (replacing an inconsistent bare
+  8×8 dot) + a risk filter dropdown (All / Safe / Writes / Destructive /
+  Dangerous) so you can find every destructive command ever run.
+- **Fleet page** — `risk_badge` on each snippet-picker row + the live-run dialog
+  header, so a destructive fleet run is visibly red before you start it.
+- **Overview page** — a mini recent-activity feed (last 5 commands on this
+  server) with a `risk_badge` per row; the dashboard now shows what was last
+  run + how risky without opening Activity.
+- **Terminal** — a "Risk check" toolbar button (shield icon) that classifies the
+  shell command under the cursor + shows a `risk_badge` dialog. Gated to the
+  shell prompt (skips vim/less/top via the alt-screen flag) so editor text
+  isn't misclassified. The risk language now reaches the PTY itself.
+- **Chat** — AI-suggested command blocks now use the unified `risk_badge`
+  instead of a bare colored "DESTRUCTIVE" label; dropped the now-dead
+  `RISK_COLORS` constant.
+
+**Command palette + shortcuts:**
+- **Ctrl/Cmd+K** opens the palette globally on non-terminal pages (the terminal
+  keeps its PTY keyboard; the topbar search button works there). The search
+  button tooltip advertises the shortcut.
+- **F1** opens a keyboard-shortcuts reference dialog (also linked from the
+  page-help dialog) documenting Ctrl+K, ↑/↓, Enter, Esc, Ctrl+↑/↓.
+
+**Glanceability:**
+- **Nav-rail fleet health dot** — a green/amber/red badge on the Servers nav
+  item reflecting fleet health (any server never-connected → red, stale >24h →
+  amber, else green), visible from any page. New pure `fleet_health()` helper
+  + 6 tests.
+
+**Accessibility — tooltip sweep:** added missing tooltips on icon-only buttons
+across profiles, tunnels, envedit, chat (Send), dns/certificates (Refresh),
+databases (pagination chevrons), editor (close-tab), files (clear-clipboard),
+backups (Refresh).
+
+**Personalization:**
+- **Density control** in Settings → Appearance (compact / comfortable /
+  spacious) wired to Flet's `VisualDensity`. Was hardcoded to COMPACT.
+
+**Consistent states — `loading_row` + `empty_row` helpers** (compact
+spinner+label / icon+text for list placeholders, parallel to the full-page
+`loading_state`/`empty_state`): applied across activity, packages, network,
+users (loading); dns, tunnels, transfers, alerts, k8s, diskusage, profiles,
+backups, chat, proxy, packages, monitor (empty). Bare "Loading…"/"No X" text
+is now a consistent iconned cue app-wide.
+
+**Health page:** color the score rating by level (green/amber/red) + an
+all-clear green-check card instead of an empty list.
+
+Persian translations (ZWNJ) added for every new user-facing string. Full suite:
+908 passed, 1 skipped (was 902).
+
+
 
 ### Fixed
 - **Android `versionCode` now increases per build** — Myket (and Google Play /
