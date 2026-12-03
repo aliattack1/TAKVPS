@@ -122,9 +122,7 @@ class BackupsView:
         rows.append(ft.FilledButton(_t("Add destination"), icon=ft.Icons.ADD,
                      on_click=lambda _: (self.page.pop_dialog(), self._open_dest_form())))
         if not s.backup_destinations:
-            rows.insert(0, ft.Text(_t("No off-server destinations yet. A backup that stays on the server "
-                                      "it backs up is not a backup — add an S3 / SFTP / rclone target."),
-                                   size=12, opacity=0.7))
+            rows.insert(0, empty_row(ft.Icons.CLOUD_OFF, _t("No off-server destinations yet. A backup that stays on the server it backs up is not a backup — add an S3 / SFTP / rclone target.")))
         self.page.show_dialog(ft.AlertDialog(
             modal=True,
             title=ft.Text(_t("Off-server destinations"), weight=ft.FontWeight.W_600),

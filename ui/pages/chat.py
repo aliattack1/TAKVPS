@@ -1095,8 +1095,7 @@ def open_saved_prompts(ctx: AppContext, on_use: Optional[Callable[[str], None]] 
                 ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=_t("Delete"), width=36, height=36, on_click=delete),
             ], spacing=4))
 
-    col = ft.Column([ft.Text(_t("No saved prompts yet. Type a prompt in the chat and choose "
-                                "“Save current prompt” from the menu."), size=12, opacity=0.6)] if not items
+    col = ft.Column([empty_row(ft.Icons.BOOKMARK_ADD, _t("No saved prompts yet. Type a prompt in the chat and choose “Save current prompt” from the menu."))] if not items
                     else [build_row(p) for p in items], spacing=6, scroll=ft.ScrollMode.AUTO,
                     expand=True)
     page.show_dialog(ft.AlertDialog(
