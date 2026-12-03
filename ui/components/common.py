@@ -443,6 +443,17 @@ def loading_state(label: str = "Loading…") -> ft.Control:
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=SPACE_SM, tight=True))
 
 
+def loading_row(label: str = "Loading…") -> ft.Control:
+    """A compact inline loading cue for list placeholders — a small spinner +
+    label on one row. Use ``loading_state`` for full-page loads; this is for
+    the "fetching the list" row inside a ListView (where ``loading_state``'s
+    centered ``expand=True`` block doesn't fit)."""
+    return ft.Container(padding=SPACE, content=ft.Row([
+        ft.ProgressRing(width=18, height=18, stroke_width=2),
+        ft.Text(label, size=12, opacity=0.7),
+    ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+
+
 def error_state(message: str, retry: Optional[Callable[[], None]] = None,
                 lang: str = "en") -> ft.Control:
     """A modern centered error state — red icon + message + optional Retry.

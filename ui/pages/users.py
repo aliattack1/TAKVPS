@@ -10,7 +10,7 @@ from core.errors import TakError
 from services import users as U
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, loading_row, toast
 from ..context import AppContext
 
 TABS = [("users", "Users"), ("keys", "SSH keys"), ("logins", "Logins")]
@@ -141,7 +141,7 @@ class UsersView:
                     ft.Text(f"{self._keys_path(self._user(self.key_user))}" if self._user(self.key_user) else "", size=10, opacity=0.6,
                             expand=True, no_wrap=True)])]
         if self.lines is None:
-            return out + [ft.Text(self._t("Loading…"), opacity=0.7)]
+            return out + [loading_row(self._t("Loading…"))]
         for i, l in enumerate(self.lines):
             if not l.is_key:
                 continue

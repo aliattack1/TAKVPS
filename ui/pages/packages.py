@@ -9,7 +9,7 @@ from services.i18n import translate
 from services.risk import classify
 from services.runner import Step
 from .. import theme
-from ..components.common import toast
+from ..components.common import loading_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -176,7 +176,7 @@ class PackagesView:
         _t = self._t
         ups = self.upgrades
         if ups is None:
-            return [ft.Container(padding=24, content=ft.Text(_t("Checking for updates…"), opacity=0.7))]
+            return [loading_row(_t("Checking for updates…"))]
         sec = [u for u in ups if u.security]
         rest = [u for u in ups if not u.security]
         split = P.supports_security_split(self.pm)
@@ -230,7 +230,7 @@ class PackagesView:
         _t = self._t
         if self.installed is None:
             self.page.run_task(self.load_installed) if not self._busy else None
-            return [ft.Container(padding=24, content=ft.Text(_t("Loading installed packages…"), opacity=0.7))]
+            return [loading_row(_t("Loading installed packages…"))]
         q = (self.query.value or "").lower()
         pk = [p for p in self.installed if q in p.name.lower()]
         out: list[ft.Control] = [ft.Text(_t("{n1} of {n2} packages").format(n1=len(pk), n2=len(self.installed)),

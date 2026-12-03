@@ -8,7 +8,7 @@ import flet as ft
 from core.fmt import time_ago
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, risk_badge
+from ..components.common import confirm, loading_row, risk_badge
 from ..context import AppContext
 
 FILTERS = [("all", "All"), ("ai", "AI"), ("user", "You"), ("snippet", "Commands"), ("other", "Other")]
@@ -190,7 +190,7 @@ def activity_page(ctx: AppContext) -> ft.Control:
     # initial fill without page.update (the page is being built)
     state["f"] = "all"
     state["r"] = "all"
-    lst.controls = [ft.Container(padding=24, content=ft.Text(_t("Loading…"), opacity=0.7))]
+    lst.controls = [loading_row(_t("Loading…"))]
     page.run_task(_first, draw, ctx, recs)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
         ft.Row([ft.Text(_t("Activity"), size=22, weight=ft.FontWeight.W_600, expand=True),

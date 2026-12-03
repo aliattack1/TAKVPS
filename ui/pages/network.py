@@ -8,7 +8,7 @@ from services import network as NW
 from services.i18n import translate
 from services.runner import Step
 from .. import theme
-from ..components.common import toast
+from ..components.common import loading_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -78,7 +78,7 @@ class NetworkView:
         elif self.mode == "listen":
             out.append(self._sudo_btn())
             if self.ports is None:
-                out.append(ft.Text(self._t("Loading…"), opacity=0.7))
+                out.append(loading_row(self._t("Loading…")))
             for p in self.ports or []:
                 out.append(ft.Container(border_radius=theme.RADIUS, padding=theme.SPACE, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
                     content=ft.Row([
