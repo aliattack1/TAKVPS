@@ -19,8 +19,9 @@ import unittest
 
 from services.i18n import translate
 from ui import theme
-from ui.components.common import empty_state, risk_badge
-from ui.pages.connections import filter_by_tag, unique_tags
+from ui.components.common import empty_state, risk_badge, risk_title, status_pill
+from ui.pages.connections import filter_by_tag, sort_profiles, unique_tags
+from ui.pages.snippets import _badge
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +177,108 @@ class TestEmptyStateAction(unittest.TestCase):
         es = empty_state(ft.Icons.DNS, "Nothing here")
         # children = [Icon, Text] — no third (button wrapper) control.
         self.assertEqual(len(es.content.controls), 2)
+
+
+# ---------------------------------------------------------------------------
+# UI/UX follow-up — risk-tiered dialog title + servers sort + unified badge
+# ---------------------------------------------------------------------------
+class TestRiskTitle(unittest.TestCase):
+    def test_no_level_is_plain_weighted_text(self):
+        """Non-risk prompts (level falsy) get a plain weighted title — the
+        pre-risk-gated look is preserved."""
+        t = risk_title("Save file", None)
+        self.assertIsInstance(t, ft.Text)
+        self.assertEqual(t.value, "Save file")
+        self.assertEqual(t.weight, ft.FontWeight.W_600)
+
+    def test_level_builds_icon_plus_text_row(self):
+        """A risk-gated title becomes Icon + colored Text so the whole dialog
+        header reads as the tier, not just a body badge."""
+        t = risk_title("Delete server?", "destructive")
+        self.assertIsInstance(t, ft.Row)
+        self.assertEqual(len(t.controls), 2)
+        self.assertIsInstance(t.controls[0], ft.Icon)
+        self.assertIsInstance(t.controls[1], ft.Text)
+        self.assertEqual(t.controls[1].value, "Delete server?")
+
+    def test_title_and_icon_color_match_tier_state(self):
+        """The title text AND leading icon adopt the tier's semantic color —
+        green for safe, deep-red for dangerous — so the header color matches
+        the body badge exactly."""
+        for level in ("safe", "writes", "destructive", "dangerous"):
+            state, _icon, _label = theme.risk_tier_style(level)
+            expected = theme.state_color(state)
+            t = risk_title("x", level)
+            self.assertEqual(t.controls[1].color, expected, level)
+            self.assertEqual(t.controls[0].color, expected, level)
+
+    def test_unknown_level_still_renders_as_row(self):
+        """An unknown level falls back to 'writes' (amber) — never raises on
+        the safety-critical dialog path."""
+        self.assertIsInstance(risk_title("x", "mystery"), ft.Row)
+
+
+class TestSortProfiles(unittest.TestCase):
+    def _prof(self, name, lc=0):
+        return SimpleNamespace(name=name, last_connected=lc, tags=[])
+
+    def test_name_sort_is_alpha(self):
+        ps = [self._prof("zeta"), self._prof("alpha"), self._prof("mid")]
+        self.assertEqual([p.name for p in sort_profiles(ps, "name")],
+                         ["alpha", "mid", "zeta"])
+
+    def test_recent_sort_newest_first(self):
+        ps = [self._prof("old", 1000), self._prof("new", 9999), self._prof("mid", 5000)]
+        self.assertEqual([p.name for p in sort_profiles(ps, "recent")],
+                         ["new", "mid", "old"])
+
+    def test_status_sort_groups_health_then_recency(self):
+        """status: seen<24h first (newest first), then stale (newest first),
+        then never-connected — mirrors the tile's status pill tiers."""
+        import time
+        now = time.time()
+        never = self._prof("never", 0)
+        stale = self._prof("stale", now - 100_000)   # > 24h ago
+        fresh = self._prof("fresh", now - 60)        # < 24h ago
+        self.assertEqual([p.name for p in sort_profiles([stale, never, fresh], "status")],
+                         ["fresh", "stale", "never"])
+
+    def test_unknown_mode_falls_back_to_name(self):
+        ps = [self._prof("z"), self._prof("a")]
+        self.assertEqual([p.name for p in sort_profiles(ps, "garbage")], ["a", "z"])
+
+    def test_does_not_mutate_input(self):
+        ps = [self._prof("z"), self._prof("a")]
+        orig = list(ps)
+        sort_profiles(ps, "name")
+        self.assertEqual(ps, orig)
+
+    def test_profiles_without_last_connected_do_not_raise(self):
+        """A bare profile with no .last_connected is treated as 0 (never)."""
+        bare = SimpleNamespace(name="bare", tags=[])
+        out = sort_profiles([bare, self._prof("z")], "recent")
+        self.assertEqual(len(out), 2)
+
+
+class TestSnippetsBadgeUnified(unittest.TestCase):
+    def test_destructive_and_dangerous_now_differ(self):
+        """The bug being fixed: the old _RISK_TO_STATE mapped BOTH destructive
+        and dangerous to 'critical' (same color). Now _badge uses
+        risk_tier_style, so destructive (error/red) ≠ dangerous (critical/deep-red)."""
+        self.assertNotEqual(_badge("destructive").bgcolor, _badge("dangerous").bgcolor)
+
+    def test_destructive_uses_error_not_critical(self):
+        """The fix: destructive maps to 'error' (red) per risk_tier_style, NOT
+        'critical' (deep-red) as the old local map did — so a destructive
+        command is visually distinct from a dangerous one."""
+        err_bg = status_pill("DESTRUCTIVE", "error", dot=False).bgcolor
+        crit_bg = status_pill("DESTRUCTIVE", "critical", dot=False).bgcolor
+        self.assertEqual(_badge("destructive").bgcolor, err_bg)
+        self.assertNotEqual(_badge("destructive").bgcolor, crit_bg)
+
+    def test_every_tier_renders_a_container(self):
+        for level in ("safe", "writes", "destructive", "dangerous", "unknown"):
+            self.assertIsInstance(_badge(level), ft.Container, level)
 
 
 if __name__ == "__main__":

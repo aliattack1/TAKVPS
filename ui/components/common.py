@@ -356,6 +356,25 @@ def risk_badge(level: str, lang: str = "en") -> ft.Control:
     return status_pill(_t(label), state, dot=False, icon=icon)
 
 
+def risk_title(title: str, level: str | None = None) -> ft.Control:
+    """A dialog title colored + iconed by risk tier.
+
+    The header counterpart to :func:`risk_badge`: when a confirmation is
+    risk-gated, the title itself adopts the tier's color and a leading icon
+    (green check / amber edit / red delete / deep-red warning) so the whole
+    dialog reads as the risk level at a glance — not just a badge buried in
+    the body. ``level`` falsy → a plain weighted title (the non-risk path).
+    """
+    if not level:
+        return ft.Text(title, weight=ft.FontWeight.W_600)
+    state, icon, _label = risk_tier_style(level)
+    color = state_color(state)
+    return ft.Row([
+        ft.Icon(icon, color=color, size=ICON_SIZE_LG),
+        ft.Text(title, color=color, weight=ft.FontWeight.W_600, expand=True),
+    ], spacing=SPACE_SM)
+
+
 def skeleton_row(width: int = 200, height: int = 14) -> ft.Control:
     """A single skeleton row — a soft grey rectangle that mimics a line of
     text being loaded.

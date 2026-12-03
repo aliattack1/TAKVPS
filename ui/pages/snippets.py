@@ -16,18 +16,13 @@ from services.i18n import translate
 from services.risk import classify
 from services.runner import Step
 from .. import theme
-from ..components.common import confirm, empty_state, status_pill, toast
+from ..components.common import confirm, empty_state, risk_badge, risk_tier_style, status_pill, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
-from .chat import RISK_COLORS
 
 ICONS = ["TERMINAL", "ROCKET_LAUNCH", "UPDATE", "DELETE_SWEEP", "STORAGE", "BUILD", "BACKUP", "PLAY_ARROW",
          "RESTART_ALT", "SECURITY", "SPEED", "CLOUD"]
 COLORS = ["#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]
-
-# Risk-level → semantic state for status_pill (modern, theme-aware colors).
-_RISK_TO_STATE = {"safe": "ok", "writes": "warning",
-                  "destructive": "critical", "dangerous": "critical"}
 
 
 def _icon(name: str):
@@ -35,10 +30,15 @@ def _icon(name: str):
 
 
 def _badge(level: str, lang: str = "en") -> ft.Control:
-    """Modern risk-level pill — uses theme STATE_COLORS so the pill picks up
-    the active color scheme automatically. Replaces the old plain-color
-    chip with white text (which had poor contrast on amber)."""
-    return status_pill(level.upper(), _RISK_TO_STATE.get(level, "neutral"), dot=False)
+    """Risk-level pill colored by the shared ``risk_tier_style`` mapping, so a
+    tier is the SAME color on a snippet row, in the live editor preview, and
+    in the confirmation dialog (green / amber / red / deep-red). This replaces
+    the old local ``_RISK_TO_STATE`` map, which colored *destructive* and
+    *dangerous* identically (both ``critical``) — colliding with the unified
+    language where destructive is red (``error``) and dangerous is deep-red
+    (``critical``)."""
+    state, _icon, _label = risk_tier_style(level)
+    return status_pill(level.upper(), state, dot=False)
 
 
 # ====================================================================== page
@@ -303,12 +303,23 @@ def open_snippet_editor(ctx: AppContext, existing: Optional[S.Snippet], prefill:
         draw()
         page.update()
     draw()
-    risk = ft.Text("", size=11)
+    # Live risk preview: as the user types the command, show the SAME colored
+    # risk_badge pill used in the confirmation dialog + the classifier's
+    # explanation — so the danger is visible BEFORE the command is ever run,
+    # in the same visual language as the confirm step. Empty input → no badge
+    # (no noise while the field is blank).
+    risk_host = ft.Column([], tight=True, spacing=theme.SPACE_XS)
 
     def on_cmd(_):
-        r = classify(cmd.value or "")
-        risk.value = f"Risk: {r.level} — {r.explanation}" if (cmd.value or "").strip() else ""
-        risk.color = RISK_COLORS[r.level]
+        val = (cmd.value or "").strip()
+        if not val:
+            risk_host.controls = []
+        else:
+            r = classify(val)
+            risk_host.controls = [risk_badge(r.level, lang),
+                                  ft.Text(r.explanation, size=11, opacity=0.7,
+                                          color=ft.Colors.ON_SURFACE_VARIANT,
+                                          selectable=True)]
         page.update()
     cmd.on_change = on_cmd
     on_cmd(None)
@@ -327,7 +338,7 @@ def open_snippet_editor(ctx: AppContext, existing: Optional[S.Snippet], prefill:
     page.show_dialog(ft.AlertDialog(
                 title=ft.Text(_t("Edit command") if existing else _t("New command")), scrollable=True,
         content=ft.Container(width=340, content=ft.Column(
-            [name, cmd, risk, cwd, group, sudo, bg, scope, icon, sw], tight=True, spacing=theme.SPACE)),
+            [name, cmd, risk_host, cwd, group, sudo, bg, scope, icon, sw], tight=True, spacing=theme.SPACE)),
         actions=[ft.TextButton(_t("Cancel"), on_click=lambda _: page.pop_dialog()),
                  ft.FilledButton(_t("Save"), on_click=save)]))
 

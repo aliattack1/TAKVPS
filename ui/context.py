@@ -35,7 +35,7 @@ from services.tunnels import FavoritesStore
 from storage.connections import ConnectionConfigError, ConnectionProfile, ConnectionStore
 from storage.settings import SettingsStore, data_dir
 from storage.vault import Vault, VaultError
-from .components.common import risk_badge, toast
+from .components.common import risk_badge, risk_title, toast
 
 # Single source of truth for the user-facing app version. Bump this here
 # (and in pyproject.toml's `version`) when cutting a release — the Settings →
@@ -302,7 +302,10 @@ class AppContext:
             content = ft.Text(body, color=ft.Colors.ON_SURFACE_VARIANT)
         self.page.show_dialog(ft.AlertDialog(
             modal=True,
-            title=ft.Text(title, weight=ft.FontWeight.W_600),
+            # The title adopts the tier's color + icon (green/amber/red/deep-red)
+            # so the whole dialog header reads as the risk level at a glance —
+            # not just the body badge. Non-risk prompts get a plain weighted title.
+            title=risk_title(title, risk_level),
             # Modern dialog body: muted body text (so it doesn't compete with the title).
             content=content,
             actions=[
@@ -352,7 +355,8 @@ class AppContext:
         content_controls.append(field)
         self.page.show_dialog(ft.AlertDialog(
             modal=True,
-            title=ft.Text(title, color=ft.Colors.ERROR, weight=ft.FontWeight.W_600),
+            title=(risk_title(title, risk_level) if risk_level
+                   else ft.Text(title, color=ft.Colors.ERROR, weight=ft.FontWeight.W_600)),
             content=ft.Column(
                 content_controls,
                 tight=True, spacing=SPACE_SM, scroll=ft.ScrollMode.AUTO),

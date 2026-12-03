@@ -34,6 +34,29 @@ Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
   servers.`, `Clear filter`), with ZWNJ per W3C ALREQ.
 - 19 new tests in `tests/test_v18_ideas.py` (full suite: 873 passed).
 
+### Added — UI/UX follow-up (risk-spine polish + list control)
+- **Risk-tiered dialog title + icon** — the confirmation dialog *header* now
+  adopts the tier's color and a leading icon (green check / amber edit / red
+  delete / deep-red warning), not just a badge in the body. New
+  `ui.components.common.risk_title(title, level)`; `ask_yes_no` / `ask_typed`
+  use it when a `risk_level` is supplied, so the whole dialog reads as the risk
+  level at a glance.
+- **Unified snippets risk visuals** — the Commands page had two *separate*
+  risk→color maps (`_RISK_TO_STATE` colored destructive and dangerous
+  *identically*; `RISK_COLORS` for the live text) that collided with the v1.8
+  `risk_tier_style`. Both are removed: the row badge and the live-as-you-type
+  preview in the snippet editor now use the shared `risk_tier_style` /
+  `risk_badge`, so an `rm` is red and a `reboot` is deep-red everywhere —
+  rows, live preview, and confirm dialog all match. The live preview also
+  upgrades from a plain colored text line to the pill + explanation.
+- **Servers sort control** — a sort dropdown (Name / Recent / Status) now
+  sits beside the tag filter on the Servers page, with a pure
+  `sort_profiles(profiles, mode)` helper. "Status" groups by health
+  (seen<24h → stale → never) matching the tile's status pill. The
+  filter+sort row hides when there's ≤1 server.
+- Persian translations for the 3 sort labels, with ZWNJ.
+- 13 new tests (full suite: 886 passed).
+
 ### Fixed
 - **Android `versionCode` now increases per build** — Myket (and Google Play /
   CafeBazaar) reject an upload whose integer `versionCode` is not strictly

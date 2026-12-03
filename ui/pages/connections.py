@@ -49,6 +49,37 @@ def filter_by_tag(profiles, tag: str) -> list:
             if any(t.strip().lower() == want for t in (getattr(p, "tags", None) or []))]
 
 
+def sort_profiles(profiles, mode: str) -> list:
+    """Sort profiles by ``mode``. Pure helper (testable without a Flet page).
+
+      "name"   — A→Z by name (the default; matches ConnectionStore.list()).
+      "recent" — most-recently-connected first (last_connected desc).
+      "status" — health-grouped: seen within 24h → seen ever → never connected,
+                 newest first within each group (mirrors the tile's status pill).
+
+    Returns a new list; never mutates the input. Profiles without a
+    ``last_connected`` attribute are treated as never-connected (rank last).
+    Unknown modes fall back to "name" so a stale persisted mode never breaks
+    the page.
+    """
+    import time as _time
+    ps = list(profiles)
+    if mode == "recent":
+        return sorted(ps, key=lambda p: getattr(p, "last_connected", 0) or 0, reverse=True)
+    if mode == "status":
+        now = _time.time()
+
+        def rank(p):
+            lc = getattr(p, "last_connected", 0) or 0
+            if lc > 0 and (now - lc) < 86400:
+                return (0, -lc)   # active / seen < 24h — freshest first
+            if lc > 0:
+                return (1, -lc)   # stale — freshest first
+            return (2, 0)         # never connected
+        return sorted(ps, key=rank)
+    return sorted(ps, key=lambda p: getattr(p, "name", "").lower())
+
+
 def connections_page(ctx: AppContext) -> ft.Control:
     page = ctx.page
     profiles = ctx.conns.list()
@@ -165,12 +196,13 @@ def connections_page(ctx: AppContext) -> ft.Control:
     # one-element list used as a mutable closure holder so chip callbacks can
     # update the active filter without re-binding.
     selected: list[str] = [""]
+    sort_mode: list[str] = ["name"]
     tags = unique_tags(profiles)
     body_host = ft.Container(expand=True)
 
     def paint_body() -> None:
-        """Re-render the server list (or an empty state) for the active filter."""
-        filtered = filter_by_tag(profiles, selected[0])
+        """Re-render the server list (or an empty state) for the active sort + filter."""
+        filtered = filter_by_tag(sort_profiles(profiles, sort_mode[0]), selected[0])
         if not filtered:
             if profiles:
                 # A tag yielded no matches — offer to clear the filter.
@@ -209,13 +241,30 @@ def connections_page(ctx: AppContext) -> ft.Control:
 
     filter_bar = ft.Row(
         [filter_chip(_t("All"), "")] + [filter_chip(t, t) for t in tags],
-        spacing=6, scroll=ft.ScrollMode.AUTO)
-    # Only show the filter bar when there's at least one tag to filter by.
+        spacing=6, scroll=ft.ScrollMode.AUTO, expand=True)
+    # Only show the filter chips when there's at least one tag to filter by.
     filter_bar.visible = bool(tags)
+
+    # Sort control — pairs with the tag filter so the user can both narrow AND
+    # order the list. Lives on the same row as the filter chips; the whole row
+    # is hidden when there's only one (or zero) servers, where sorting adds no
+    # value. Persists only for the page's lifetime (a fresh view resets to
+    # "name"), matching the filter's transient behaviour.
+    sort_dd = ft.Dropdown(
+        value=sort_mode[0], dense=True, width=150,
+        options=[
+            ft.DropdownOption(key="name", text=_t("Sort: Name")),
+            ft.DropdownOption(key="recent", text=_t("Sort: Recent")),
+            ft.DropdownOption(key="status", text=_t("Sort: Status")),
+        ],
+        on_change=lambda _: (sort_mode.__setitem__(0, sort_dd.value or "name"), paint_body()))
+    controls_row = ft.Row([filter_bar, sort_dd], spacing=theme.SPACE_SM,
+                          vertical_alignment=ft.CrossAxisAlignment.CENTER)
+    controls_row.visible = len(profiles) > 1
     paint_body()
 
     return ft.Container(padding=theme.SPACE, expand=True,
-                        content=ft.Column([top, recent_bar, filter_bar, body_host],
+                        content=ft.Column([top, recent_bar, controls_row, body_host],
                                           expand=True, spacing=theme.SPACE))
 
 
