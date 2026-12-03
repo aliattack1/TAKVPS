@@ -104,7 +104,7 @@ class TunnelsView:
                                                    size=11, opacity=0.7)], spacing=0, expand=True),
                                 ft.FilledTonalButton(_t("Start"), height=36, disabled=s.id in self.ctx.tunnels.active,
                                                      on_click=lambda _, s=s: self.page.run_task(self.start, s)),
-                                ft.IconButton(ft.Icons.DELETE, width=40, height=40, on_click=lambda _, s=s: self._unfav(s))],
+                                ft.IconButton(ft.Icons.DELETE, tooltip=_t("Remove from favorites"), width=40, height=40, on_click=lambda _, s=s: self._unfav(s))],
                                vertical_alignment=ft.CrossAxisAlignment.CENTER)))
         self.favs.controls = favs or [ft.Text(_t("No favorites yet."), opacity=0.7)]
         try:

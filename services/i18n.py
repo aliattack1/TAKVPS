@@ -788,6 +788,8 @@ TRANSLATIONS = {
     "No active session.": "نشست فعالی وجود ندارد.",
     "Risk check is available at the shell prompt only.": "بررسی ریسک فقط در اعلان پوسته در دسترس است.",
     "Type a command first.": "ابتدا یک فرمان تایپ کنید.",
+    "Show value": "نمایش مقدار",
+    "Remove from favorites": "حذف از برگزیده‌ها",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",

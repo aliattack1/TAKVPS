@@ -81,10 +81,10 @@ class EnvView:
                     ft.Column([ft.Text(l.key, weight=ft.FontWeight.W_600, no_wrap=True),
                                ft.Text(l.value if show else E.mask(l.value), size=11, font_family="monospace", no_wrap=True,
                                        selectable=show, opacity=0.8)], spacing=0, expand=True),
-                    ft.IconButton(ft.Icons.VISIBILITY if l.key not in self.shown else ft.Icons.VISIBILITY_OFF, width=40, height=40,
+                    ft.IconButton(ft.Icons.VISIBILITY if l.key not in self.shown else ft.Icons.VISIBILITY_OFF, tooltip=_t("Show value"), width=40, height=40,
                                   visible=secret, on_click=lambda _, k=l.key: self._toggle(k)),
-                    ft.IconButton(ft.Icons.EDIT, width=40, height=40, on_click=lambda _, l=l: self.edit(l)),
-                    ft.IconButton(ft.Icons.DELETE, width=40, height=40, on_click=lambda _, k=l.key: self.remove(k))],
+                    ft.IconButton(ft.Icons.EDIT, tooltip=_t("Edit"), width=40, height=40, on_click=lambda _, l=l: self.edit(l)),
+                    ft.IconButton(ft.Icons.DELETE, tooltip=_t("Delete"), width=40, height=40, on_click=lambda _, k=l.key: self.remove(k))],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER)))
         self.list.controls = rows or [ft.Text(_t("Load a file to see its variables.") if not self.loaded else _t("No variables in this file."), opacity=0.7)]
         self.save_btn.disabled = not (self.loaded and self.dirty)
