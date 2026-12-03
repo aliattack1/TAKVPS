@@ -61,17 +61,30 @@ class HealthView:
         lvl = "ok" if score >= 90 else "warn" if score >= 60 else "crit"
         self.gauge.set(score, lvl, _t("out of 100"))
         self.rating.value = H.rating(score)
+        # Color the rating by level so the score's state reads at a glance —
+        # green/amber/red mirrors the gauge + the nav-rail health dot.
+        self.rating.color = {"ok": ft.Colors.GREEN, "warn": ft.Colors.AMBER, "crit": ft.Colors.RED}[lvl]
         self.note.value = (_t("Nothing is hurting this server's score. 🎉") if not issues else
                            _t("Tap an item to fix it. The score is a rough guide computed on your phone from live data."))
-        self.list.controls = [ft.Container(
-            border_radius=theme.RADIUS, padding=theme.SPACE, ink=True, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-            on_click=lambda _, k=i.fix: ctx.navigate(k),
-            content=ft.Row([ft.Container(ft.Text(f"−{i.penalty}", size=12, weight=ft.FontWeight.W_700, color=ft.Colors.WHITE),
-                                         bgcolor=ft.Colors.RED if i.penalty >= 12 else ft.Colors.AMBER_700,
-                                         padding=ft.Padding.symmetric(horizontal=8, vertical=4), border_radius=6),
-                            ft.Column([ft.Text(i.title, weight=ft.FontWeight.W_600), ft.Text(i.detail, size=11, opacity=0.7)],
-                                      spacing=0, expand=True), ft.Icon(ft.Icons.CHEVRON_RIGHT)],
-                           vertical_alignment=ft.CrossAxisAlignment.CENTER)) for i in issues]
+        if issues:
+            self.list.controls = [ft.Container(
+                border_radius=theme.RADIUS, padding=theme.SPACE, ink=True, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                on_click=lambda _, k=i.fix: ctx.navigate(k),
+                content=ft.Row([ft.Container(ft.Text(f"−{i.penalty}", size=12, weight=ft.FontWeight.W_700, color=ft.Colors.WHITE),
+                                             bgcolor=ft.Colors.RED if i.penalty >= 12 else ft.Colors.AMBER_700,
+                                             padding=ft.Padding.symmetric(horizontal=8, vertical=4), border_radius=6),
+                                ft.Column([ft.Text(i.title, weight=ft.FontWeight.W_600), ft.Text(i.detail, size=11, opacity=0.7)],
+                                          spacing=0, expand=True), ft.Icon(ft.Icons.CHEVRON_RIGHT)],
+                               vertical_alignment=ft.CrossAxisAlignment.CENTER)) for i in issues]
+        else:
+            # All-clear state: a green-check card instead of an empty list, so a
+            # clean bill of health is visibly positive (not just "nothing here").
+            self.list.controls = [ft.Container(
+                border_radius=theme.RADIUS, padding=theme.SPACE, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                content=ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE, color=ft.Colors.GREEN, size=22),
+                                ft.Text(_t("Nothing is hurting this server's score."), size=13,
+                                        weight=ft.FontWeight.W_500, expand=True)],
+                               spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))]
         self.progress.visible = False
         self.page.update()
 
