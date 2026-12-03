@@ -20,6 +20,35 @@ from ..context import AppContext
 COLORS = ["#3B82F6", "#22C55E", "#EF4444", "#F59E0B", "#A855F7", "#14B8A6"]
 
 
+def unique_tags(profiles) -> list[str]:
+    """Every distinct tag across the given profiles, sorted alphabetically.
+
+    Pure helper so tag aggregation is testable without a Flet page. Profiles
+    without a ``tags`` attribute (or with an empty one) contribute nothing.
+    """
+    seen: set[str] = set()
+    for p in profiles:
+        for t in getattr(p, "tags", None) or []:
+            t = t.strip()
+            if t:
+                seen.add(t)
+    return sorted(seen)
+
+
+def filter_by_tag(profiles, tag: str) -> list:
+    """Profiles that carry ``tag`` (case-insensitive). Empty/blank tag → all.
+
+    Pure helper paired with ``unique_tags``. Matching is case-insensitive so
+    a filter chip for ``prod`` still matches a profile tagged ``Prod`` — the
+    tags are free-form text the user typed, not enums.
+    """
+    if not tag or not tag.strip():
+        return list(profiles)
+    want = tag.strip().lower()
+    return [p for p in profiles
+            if any(t.strip().lower() == want for t in (getattr(p, "tags", None) or []))]
+
+
 def connections_page(ctx: AppContext) -> ft.Control:
     page = ctx.page
     profiles = ctx.conns.list()
@@ -130,11 +159,64 @@ def connections_page(ctx: AppContext) -> ft.Control:
         recent_bar.visible = True
         recent_bar.content = ft.Row(chips, spacing=6, scroll=ft.ScrollMode.AUTO)
 
-    body: ft.Control = (ft.ListView([tile(p) for p in profiles], spacing=theme.SPACE, expand=True)
-                        if profiles else empty_state(ft.Icons.DNS, _t("No servers yet"),
-                                                     _t("Tap Add to save your first server.")))
+    # ---- tag filter bar (H8) + smart empty states (H2) ----
+    # A horizontal row of filter chips: "All" + one per distinct tag. Tapping a
+    # chip filters the list in place (no full page rebuild). `selected` is a
+    # one-element list used as a mutable closure holder so chip callbacks can
+    # update the active filter without re-binding.
+    selected: list[str] = [""]
+    tags = unique_tags(profiles)
+    body_host = ft.Container(expand=True)
+
+    def paint_body() -> None:
+        """Re-render the server list (or an empty state) for the active filter."""
+        filtered = filter_by_tag(profiles, selected[0])
+        if not filtered:
+            if profiles:
+                # A tag yielded no matches — offer to clear the filter.
+                body_host.content = empty_state(
+                    ft.Icons.FILTER_ALT_OFF, _t("No servers match this tag"),
+                    _t("Clear the filter to see all servers."),
+                    action_label=_t("Clear filter"),
+                    on_action=lambda _: (selected.__setitem__(0, ""), paint_body()),
+                    action_icon=ft.Icons.FILTER_ALT_OFF)
+            else:
+                # No servers at all — point the user at the Add button.
+                body_host.content = empty_state(
+                    ft.Icons.DNS, _t("No servers yet"),
+                    _t("Tap Add to save your first server."),
+                    action_label=_t("Add server"),
+                    on_action=lambda _: open_editor(ctx, None))
+        else:
+            body_host.content = ft.ListView(
+                [tile(p) for p in filtered], spacing=theme.SPACE, expand=True)
+        try:
+            page.update()
+        except Exception:  # noqa: BLE001  (page not mounted yet during initial build)
+            pass
+
+    def filter_chip(label: str, tag: str) -> ft.Control:
+        active = selected[0] == tag
+        return ft.Container(
+            ink=True,
+            on_click=lambda _, t=tag: (selected.__setitem__(0, t), paint_body()),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+            border_radius=theme.RADIUS_PILL,
+            bgcolor=ft.Colors.PRIMARY_CONTAINER if active else ft.Colors.SURFACE_CONTAINER_HIGH,
+            content=ft.Text(label, size=12, weight=ft.FontWeight.W_600,
+                            color=(ft.Colors.ON_PRIMARY_CONTAINER if active
+                                   else ft.Colors.ON_SURFACE_VARIANT)))
+
+    filter_bar = ft.Row(
+        [filter_chip(_t("All"), "")] + [filter_chip(t, t) for t in tags],
+        spacing=6, scroll=ft.ScrollMode.AUTO)
+    # Only show the filter bar when there's at least one tag to filter by.
+    filter_bar.visible = bool(tags)
+    paint_body()
+
     return ft.Container(padding=theme.SPACE, expand=True,
-                        content=ft.Column([top, recent_bar, body], expand=True, spacing=theme.SPACE))
+                        content=ft.Column([top, recent_bar, filter_bar, body_host],
+                                          expand=True, spacing=theme.SPACE))
 
 
 async def _quick_connect(ctx: AppContext, p: ConnectionProfile) -> None:

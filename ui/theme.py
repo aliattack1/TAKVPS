@@ -263,6 +263,42 @@ def status_to_state(status: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Risk-tier visual language
+# ---------------------------------------------------------------------------
+# `services/risk.py` grades every command into one of 4 levels. This maps
+# each level to a consistent (semantic_state, Material icon, short label) so
+# every risk-gated confirmation (gate_risk / ask_yes_no / ask_typed) shows the
+# SAME color for the SAME tier. Users learn the colors quickly and learn to
+# trust them — the visual spine of the human-in-the-loop safety net:
+#   safe         → green     (read-only — never prompts)
+#   writes       → amber     (changes state)
+#   destructive  → red       (deletes / removes data)
+#   dangerous    → deep red  (takes the server down / can lock you out)
+# Unknown levels fall back to "writes" (the classifier's own default for
+# anything unrecognized) so the UI never paints an unknown risk green.
+RISK_TIERS: dict[str, tuple[str, str, str]] = {
+    "safe":        ("ok",       ft.Icons.CHECK_CIRCLE_OUTLINE, "Read-only"),
+    "writes":      ("warning",  ft.Icons.EDIT_NOTE,            "Changes state"),
+    "destructive": ("error",    ft.Icons.DELETE_OUTLINE,       "Deletes data"),
+    "dangerous":   ("critical", ft.Icons.WARNING_AMBER,        "Dangerous"),
+}
+
+
+def risk_tier_style(level: str) -> tuple[str, str, str]:
+    """Look up the (semantic_state, icon, label) for a risk-classifier level.
+
+    Args:
+        level: one of "safe" / "writes" / "destructive" / "dangerous"
+               (from ``services.risk.Risk.level``).
+
+    Returns a ``(state, icon, label)`` triple. Unknown levels fall back to
+    the "writes" style so the UI never shows a calm color for an
+    unrecognized risk — matching the classifier's own conservative default.
+    """
+    return RISK_TIERS.get(level, RISK_TIERS["writes"])
+
+
+# ---------------------------------------------------------------------------
 # Elevation (shadow) tokens
 # ---------------------------------------------------------------------------
 # Material 3 elevation levels: 0 (flat), 1 (1dp), 2 (3dp), 3 (6dp), 4 (8dp),

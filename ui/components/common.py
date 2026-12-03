@@ -17,7 +17,7 @@ from ..theme import (
     ELEVATION_FLAT, ELEVATION_LOW, ELEVATION_MEDIUM, ELEVATION_HIGH,
     ICON_SIZE, ICON_SIZE_LG, ICON_SIZE_XL, MIN_TAP, RADIUS, RADIUS_MD,
     RADIUS_PILL, RADIUS_SM, SPACE, SPACE_LG, SPACE_SM, SPACE_XL, SPACE_XS,
-    state_color, status_to_state,
+    risk_tier_style, state_color, status_to_state,
 )
 
 
@@ -202,7 +202,8 @@ def confirm(page: ft.Page, title: str, body: str, on_yes: Callable[[], Awaitable
 
 def empty_state(icon, title: str, subtitle: str = "",
                 action_label: str | None = None,
-                on_action: Optional[Callable[[], None]] = None) -> ft.Control:
+                on_action: Optional[Callable[..., None]] = None,
+                action_icon: str = ft.Icons.ADD) -> ft.Control:
     """Modern empty state.
 
     Per Pencil&Paper / setproduct empty-state UX guidance:
@@ -213,7 +214,12 @@ def empty_state(icon, title: str, subtitle: str = "",
       - one primary action the user can take from this state
 
     The action button is optional — pass `action_label` + `on_action` to
-    render a FilledTonalButton below the subtitle.
+    render a FilledTonalButton below the subtitle. `action_icon` defaults to
+    the "add" icon but can be swapped (e.g. ``ft.Icons.FILTER_ALT_OFF`` for a
+    "clear filter" action) so every empty state can offer the *right* next
+    step, not just "add". `on_action` is called with the Flet click event
+    (the same convention as every other ``on_click`` handler in the app), so
+    callers write ``on_action=lambda _: do_thing()``.
     """
     children = [
         ft.Icon(icon, size=ICON_SIZE_XL, opacity=0.45,
@@ -226,7 +232,7 @@ def empty_state(icon, title: str, subtitle: str = "",
     if action_label and on_action:
         children.append(ft.Container(
             padding=ft.Padding.only(top=SPACE_SM),
-            content=ft.FilledTonalButton(action_label, icon=ft.Icons.ADD, on_click=on_action),
+            content=ft.FilledTonalButton(action_label, icon=action_icon, on_click=on_action),
         ))
     return ft.Container(
         alignment=ft.Alignment.CENTER, expand=True, padding=SPACE_XL,
@@ -331,6 +337,23 @@ def status_pill(label: str, state: str = "neutral", *,
         content=ft.Row(children, spacing=SPACE_XS, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         padding=ft.Padding.symmetric(horizontal=8, vertical=3),
         border_radius=RADIUS_PILL, bgcolor=container_bg, height=22)
+
+
+def risk_badge(level: str, lang: str = "en") -> ft.Control:
+    """A colored badge showing a command's risk tier.
+
+    The visual counterpart to ``services.risk.Risk.level`` — renders the
+    tier's semantic color + Material icon + translated label as a small pill,
+    so every risk-gated confirmation shows the SAME color for the SAME tier
+    (green = read-only, amber = changes state, red = deletes data, deep-red =
+    dangerous). Callers pass the level straight from the risk classifier;
+    unknown levels render as amber ("Changes state") via the
+    ``risk_tier_style`` fallback, matching the classifier's conservative
+    default for anything it doesn't recognize.
+    """
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    state, icon, label = risk_tier_style(level)
+    return status_pill(_t(label), state, dot=False, icon=icon)
 
 
 def skeleton_row(width: int = 200, height: int = 14) -> ft.Control:

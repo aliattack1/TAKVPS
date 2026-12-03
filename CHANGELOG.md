@@ -10,6 +10,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 (features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
 
+### Added — first slice of next-version-ideas.md (v1.8 quick wins)
+- **Risk-tiered confirmation visual language (H3)** — the risk classifier
+  already graded every command into safe / writes / destructive / dangerous,
+  but the confirmation dialogs never *showed* the tier. New
+  `ui.theme.risk_tier_style()` + `ui.components.common.risk_badge()` map each
+  tier to a consistent semantic color + icon + label (green = read-only,
+  amber = changes state, red = deletes data, deep-red = dangerous).
+  `gate_risk` now passes the worst command's tier to `ask_yes_no` /
+  `ask_typed`, so every risk-gated prompt displays the colored badge — the
+  visual spine of the human-in-the-loop safety net.
+- **Server tag filter (H8)** — `ConnectionProfile.tags` existed but couldn't
+  be filtered on. New pure helpers `unique_tags()` / `filter_by_tag()` plus an
+  in-place filter-chip bar on the Servers page ("All" + one chip per distinct
+  tag). Tapping a chip filters the list live; a no-match state offers a
+  "Clear filter" action. Matching is case-insensitive.
+- **Smart empty states (H2)** — `empty_state()` gained a customizable
+  `action_icon` (was hard-coded to ADD) and its `on_action` is now wired as a
+  real click handler. The Servers "No servers yet" state now offers a direct
+  "Add server" button; a tag filter with no matches offers "Clear filter".
+- Persian translations added for the 5 new strings (`Changes state`,
+  `Deletes data`, `No servers match this tag`, `Clear the filter to see all
+  servers.`, `Clear filter`), with ZWNJ per W3C ALREQ.
+- 19 new tests in `tests/test_v18_ideas.py` (full suite: 873 passed).
+
 ### Fixed
 - **Android `versionCode` now increases per build** — Myket (and Google Play /
   CafeBazaar) reject an upload whose integer `versionCode` is not strictly

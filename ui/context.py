@@ -35,7 +35,7 @@ from services.tunnels import FavoritesStore
 from storage.connections import ConnectionConfigError, ConnectionProfile, ConnectionStore
 from storage.settings import SettingsStore, data_dir
 from storage.vault import Vault, VaultError
-from .components.common import toast
+from .components.common import risk_badge, toast
 
 # Single source of truth for the user-facing app version. Bump this here
 # (and in pyproject.toml's `version`) when cutting a release — the Settings →
@@ -278,7 +278,8 @@ class AppContext:
             ]))
         return await fut
 
-    async def ask_yes_no(self, title: str, body: str, yes: str = "Yes") -> bool:
+    async def ask_yes_no(self, title: str, body: str, yes: str = "Yes",
+                         risk_level: str | None = None) -> bool:
         from services.i18n import translate
         lang = self.store.data.language
         _t = lambda s: translate(s, lang)  # noqa: E731
@@ -289,18 +290,29 @@ class AppContext:
             self.page.pop_dialog()
             if not fut.done():
                 fut.set_result(v)
+        # When a risk tier is supplied (gate_risk passes the worst command's
+        # level), show its colored badge above the body so the user sees the
+        # risk at a glance — the same green/amber/red/deep-red language every
+        # risk-gated confirmation uses, instead of a plain un-colored prompt.
+        if risk_level:
+            content = ft.Column([risk_badge(risk_level, lang),
+                                 ft.Text(body, color=ft.Colors.ON_SURFACE_VARIANT)],
+                                tight=True, spacing=SPACE_SM)
+        else:
+            content = ft.Text(body, color=ft.Colors.ON_SURFACE_VARIANT)
         self.page.show_dialog(ft.AlertDialog(
             modal=True,
             title=ft.Text(title, weight=ft.FontWeight.W_600),
             # Modern dialog body: muted body text (so it doesn't compete with the title).
-            content=ft.Text(body, color=ft.Colors.ON_SURFACE_VARIANT),
+            content=content,
             actions=[
                 ft.TextButton(_t("Cancel"), on_click=lambda _: done(False)),
                 ft.FilledButton(yes, on_click=lambda _: done(True)),
             ]))
         return await fut
 
-    async def ask_typed(self, title: str, body: str, word: str) -> bool:
+    async def ask_typed(self, title: str, body: str, word: str,
+                        risk_level: str | None = None) -> bool:
         """Typed confirmation: the user must type `word` to proceed.
 
         Modern UX: the title is red (destructive), the body uses the
@@ -308,6 +320,9 @@ class AppContext:
         background, and the Confirm button is disabled (greyed) until the
         user types the exact word. The "Type X to continue" hint text
         uses guillemets «…» so it reads naturally in both English and Persian.
+        When `risk_level` is supplied (gate_risk passes "dangerous"), a
+        deep-red risk badge is shown above the body so the tier is visible,
+        not just implied by the red title.
         """
         from services.i18n import translate
         lang = self.store.data.language
@@ -330,12 +345,16 @@ class AppContext:
 
         field.on_change = changed
         ok.on_click = lambda _: done(True)
+        content_controls: list[ft.Control] = []
+        if risk_level:
+            content_controls.append(risk_badge(risk_level, lang))
+        content_controls.append(ft.Text(body, selectable=True, color=ft.Colors.ON_SURFACE_VARIANT))
+        content_controls.append(field)
         self.page.show_dialog(ft.AlertDialog(
             modal=True,
             title=ft.Text(title, color=ft.Colors.ERROR, weight=ft.FontWeight.W_600),
             content=ft.Column(
-                [ft.Text(body, selectable=True, color=ft.Colors.ON_SURFACE_VARIANT),
-                 field],
+                content_controls,
                 tight=True, spacing=SPACE_SM, scroll=ft.ScrollMode.AUTO),
             actions=[
                 ft.TextButton(_t("Cancel"), on_click=lambda _: done(False)),
@@ -457,9 +476,12 @@ class AppContext:
         cmd, worst = max(risks, key=lambda x: LEVELS[x[1].level])
         shown = cmd if len(cmd) < 400 else cmd[:400] + "…"
         if worst.level == "dangerous":
-            return await self.ask_typed("Dangerous command", f"{title}\n\n{shown}\n\n⚠ {worst.explanation}", "RUN")
+            return await self.ask_typed("Dangerous command",
+                                        f"{title}\n\n{shown}\n\n⚠ {worst.explanation}", "RUN",
+                                        risk_level=worst.level)
         if worst.level == "destructive" or force_confirm or (worst.level == "writes" and self.store.data.safe_mode):
-            return await self.ask_yes_no(title, f"{shown}\n\n{worst.explanation}", "Run")
+            return await self.ask_yes_no(title, f"{shown}\n\n{worst.explanation}", "Run",
+                                         risk_level=worst.level)
         return True
 
     async def ensure_unlocked(self) -> bool:
