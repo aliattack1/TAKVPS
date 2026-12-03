@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 (features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
 
+### Fixed
+- **Android `versionCode` now increases per build** — Myket (and Google Play /
+  CafeBazaar) reject an upload whose integer `versionCode` is not strictly
+  higher than the previous one. With no build number configured anywhere,
+  Flutter defaulted `versionCode` to `1` on every build, so every upload after
+  the first collided with it and Myket rejected "version not higher than
+  before". Both APK workflows now pass `--build-number ${{ github.run_number }}`
+  to `flet build apk`, which maps directly to Android `versionCode`; the
+  workflow run number increases by 1 on every build, so each artifact's
+  `versionCode` exceeds all prior uploads. (Signed APK verified: was
+  `versionName 1.7.0 / versionCode 1`; next build → `versionCode 31`.)
+
 ## [1.7.0] — 2026-12-02
 
 ### Added — 6 new tool categories

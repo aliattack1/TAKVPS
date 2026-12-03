@@ -63,6 +63,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           flet build apk --verbose --yes \
+            --build-number ${{ github.run_number }} \
             --android-signing-key-store "$HOME/takvps.keystore" \
             --android-signing-key-store-password "$KEYSTORE_PASSWORD" \
             --android-signing-key-alias "$KEY_ALIAS" \
@@ -86,6 +87,17 @@ jobs:
         # fix for the original ReleaseMinSdkCheck failure), this should
         # keep the build green through any future Flutter/AGP constraint
         # tightenings (e.g. AGP 8.13 → 9.0.1).
+        #
+        # --build-number = github.run_number: Android stores (Myket, Google
+        # Play, CafeBazaar) reject any upload whose integer versionCode is
+        # not strictly higher than the previous one. With no build number
+        # anywhere, Flutter defaulted versionCode to 1 on EVERY build, so
+        # every upload after the first collided with it and Myket rejected
+        # with "version not higher than before". flet's --build-number maps
+        # directly to Android versionCode; tying it to the workflow's
+        # run_number makes it increase by 1 on every build, so each signed
+        # APK's versionCode exceeds all prior uploads (the signed workflow's
+        # run_number is already well past 1).
 
       - name: Verify APK signature
         run: |

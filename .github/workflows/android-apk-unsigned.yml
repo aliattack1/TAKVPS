@@ -58,9 +58,13 @@ jobs:
       - name: Build unsigned APK (no keystore needed)
         run: |
           flet build apk --verbose --yes \
+            --build-number ${{ github.run_number }} \
             --flutter-build-args=--android-skip-build-dependency-validation
         # No --android-signing-* flags → Flutter emits an unsigned release APK
         # (app-release-unsigned.apk). Valid artifact, just not signed for install.
+        # --build-number (→ versionCode) is bumped per run for parity with the
+        # signed workflow, so a manually-signed copy of this artifact is also
+        # uploadable to stores that require a strictly-increasing versionCode.
 
       - name: Locate + list the APK
         run: |
