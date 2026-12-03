@@ -775,6 +775,8 @@ TRANSLATIONS = {
     "All risk": "همه ریسک‌ها",
     "Filter by risk": "پالایش بر اساس ریسک",
     "Recent on this server": "اخیر روی این سرور",
+    "Search everything (Ctrl+K)": "جستجوی همه‌چیز (Ctrl+K)",
+    "Search (Ctrl+K)": "جستجو (Ctrl+K)",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",

@@ -220,8 +220,24 @@ class Shell:
         if self.key != "monitor":
             self.ctx.monitor_view = None
         self.ctx.terminal.set_visible(self.key == "terminal")
+        # Ctrl+K opens the command palette everywhere EXCEPT the terminal page,
+        # where the PTY owns the keyboard stream (use the topbar search button
+        # there). set_visible(False) above cleared page.on_keyboard_event; we
+        # reinstate a global handler for non-terminal pages.
+        if self.key != "terminal":
+            self.page.on_keyboard_event = self._on_global_key
         for fn in list(self.ctx.page_hooks.values()):
             fn(self.key)
+
+    def _on_global_key(self, e) -> None:
+        """Global keyboard handler for non-terminal pages. Only Ctrl/Cmd+K is
+        intercepted — it opens the command palette; every other key passes
+        through to whichever control has focus. The terminal page bypasses this
+        (its PTY owns the keyboard), so Ctrl+K there goes to the remote app."""
+        if (getattr(e, "ctrl", False) or getattr(e, "meta", False)) \
+                and getattr(e, "key", "").lower() == "k":
+            from .components.palette import open_palette
+            open_palette(self.ctx)
 
     def refresh(self) -> None:
         if self.key in LIVE_KEYS:
@@ -319,7 +335,7 @@ class Shell:
                 padding=ft.Padding.symmetric(horizontal=SPACE_LG, vertical=SPACE_XS),
                 content=toolbar(
                     ft.Text(title, size=18, weight=ft.FontWeight.W_600, no_wrap=True),
-                    _icon(ft.Icons.SEARCH, "Search everything",
+                    _icon(ft.Icons.SEARCH, "Search everything (Ctrl+K)",
                           lambda _: open_palette(self.ctx)),
                     _icon(ft.Icons.HELP_OUTLINE, "Help",
                           lambda _: self._show_help(help_text)),
@@ -336,7 +352,7 @@ class Shell:
                 content=ft.Row([
                     ft.Text(title, size=15, weight=ft.FontWeight.W_600,
                             expand=True, no_wrap=True, max_lines=1),
-                    _icon(ft.Icons.SEARCH, "Search",
+                    _icon(ft.Icons.SEARCH, "Search (Ctrl+K)",
                           lambda _: open_palette(self.ctx), size=36),
                     _icon(ft.Icons.HELP_OUTLINE, "Help",
                           lambda _: self._show_help(help_text), size=36),
