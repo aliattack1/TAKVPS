@@ -286,7 +286,7 @@ class FileBrowser:
             self.paste_bar.content = ft.Row([
                 ft.Icon(ft.Icons.CONTENT_PASTE), ft.Text(f"{n} item(s) to {verb}", expand=True),
                 ft.TextButton(self._t("Paste here"), on_click=lambda _: self._go(self.paste)),
-                ft.IconButton(ft.Icons.CLOSE, width=44, height=44,
+                ft.IconButton(ft.Icons.CLOSE, tooltip=self._t("Clear clipboard"), width=44, height=44,
                               on_click=lambda _: self._clear_clip())])
         # selection bar
         k = len(self.selected)

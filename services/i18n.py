@@ -792,6 +792,8 @@ TRANSLATIONS = {
     "Remove from favorites": "حذف از برگزیده‌ها",
     "Previous page": "صفحهٔ پیش",
     "Next page": "صفحهٔ بعد",
+    "Close tab": "بستن زبانه",
+    "Clear clipboard": "پاک‌کردن تخته‌گیره",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",

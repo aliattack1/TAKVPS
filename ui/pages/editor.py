@@ -404,7 +404,7 @@ class EditorController:
                 bgcolor=ft.Colors.PRIMARY_CONTAINER if sel else ft.Colors.SURFACE_CONTAINER_HIGH,
                 on_click=lambda _, i=i: self.select_tab(i), ink=True,
                 content=ft.Row([ft.Text(("● " if t.dirty else "") + t.name, size=13, no_wrap=True),
-                                ft.IconButton(ft.Icons.CLOSE, icon_size=16, width=36, height=36,
+                                ft.IconButton(ft.Icons.CLOSE, tooltip=self._t("Close tab"), icon_size=16, width=36, height=36,
                                               on_click=lambda _, t=t: self.close_tab(t))], spacing=2)))
         self.tabs_row.controls = chips
         t = self.tab

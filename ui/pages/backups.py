@@ -58,7 +58,7 @@ class BackupsView:
             ft.Row([self.hour, self.minute]), self.keep,
             ft.FilledButton(_t("Back up now"), icon=ft.Icons.BACKUP, on_click=lambda _: self.page.run_task(self.run)),
             ft.Divider(), ft.Row([ft.Text(_t("Existing backups"), weight=ft.FontWeight.W_600, expand=True),
-                                  ft.IconButton(ft.Icons.REFRESH, width=44, height=44,
+                                  ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), width=44, height=44,
                                                 on_click=lambda _: self.page.run_task(self.load))]), self.existing])
 
     def _sched_changed(self) -> None:
