@@ -772,6 +772,8 @@ TRANSLATIONS = {
     "Changes state — installs packages, starts/stops services, edits config.": "تغییر وضعیت — نصب بسته، شروع/توقف سرویس، ویرایش پیکربندی.",
     "Deletes data — removes files or drops tables. Reversible only from backups.": "حذف داده — پاک کردن پرونده یا جدول. فقط از طریق پشتیبان قابل بازگشت است.",
     "Dangerous — can take the server offline or lock you out.": "خطرناک — ممکن است سرور را از کار بیندازد یا شما را بیرون کند.",
+    "All risk": "همه ریسک‌ها",
+    "Filter by risk": "پالایش بر اساس ریسک",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",

@@ -8,21 +8,37 @@ import flet as ft
 from core.fmt import time_ago
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm
+from ..components.common import confirm, risk_badge
 from ..context import AppContext
-from .chat import RISK_COLORS
 
 FILTERS = [("all", "All"), ("ai", "AI"), ("user", "You"), ("snippet", "Commands"), ("other", "Other")]
 _KNOWN = {"ai", "user", "snippet", "deploy"}
+# Risk filter options — the levels risk_tier_style knows. "all" shows everything.
+RISK_LEVELS = ["safe", "writes", "destructive", "dangerous"]
 
 
 def activity_page(ctx: AppContext) -> ft.Control:
     page = ctx.page
     lang = ctx.store.data.language
     _t = lambda s: translate(s, lang)  # noqa: E731
-    state = {"f": "all", "recs": []}  # recs loaded lazily
-    search = ft.TextField(hint_text=_t("Search commands"), dense=True, prefix_icon=ft.Icons.SEARCH)
+
+    def _src_label(src: str) -> str:
+        """A translated one-word source label for row subtitles + detail."""
+        if src == "ai":
+            return _t("AI")
+        if src == "user":
+            return _t("You")
+        if src in ("snippet", "deploy"):
+            return _t("Command")
+        return _t("Other") if src else "—"
+
+    state = {"f": "all", "r": "all", "recs": []}  # recs loaded lazily
+    search = ft.TextField(hint_text=_t("Search commands"), dense=True, prefix_icon=ft.Icons.SEARCH, expand=True)
     seg = ft.SegmentedButton(selected=["all"], segments=[ft.Segment(value=k, label=ft.Text(_t(v))) for k, v in FILTERS])
+    risk_filter = ft.Dropdown(
+        options=[ft.dropdown.Option(key="all", text=_t("All risk"))]
+                + [ft.dropdown.Option(key=lvl, text=theme.risk_tier_style(lvl)[2]) for lvl in RISK_LEVELS],
+        value="all", dense=True, width=170, tooltip=_t("Filter by risk"))
     lst = ft.ListView(expand=True, spacing=6)
     # defer the disk read to a background task so the page
     # renders immediately with a "Loading…" placeholder instead of blocking.
@@ -38,6 +54,9 @@ def activity_page(ctx: AppContext) -> ft.Control:
             return False
         if f == "other" and src in _KNOWN:
             return False
+        rf = state["r"]
+        if rf != "all" and r.get("risk") != rf:
+            return False
         q = (search.value or "").lower()
         return not q or q in r.get("cmd", "").lower() or q in r.get("name", "").lower()
 
@@ -45,13 +64,15 @@ def activity_page(ctx: AppContext) -> ft.Control:
         page.show_dialog(ft.AlertDialog(
                         title=ft.Text(r.get("name") or _t("Command")), scrollable=True,
             content=ft.Container(width=360, content=ft.Column([
-                ft.Text(_t("{ago} · source: {src} · risk: {risk} · exit: {exit}").format(
-                    ago=time_ago(r['ts']), src=r.get('source'), risk=r.get('risk'), exit=r.get('exit')), size=12),
+                ft.Row([risk_badge(r.get("risk"), lang),
+                        ft.Text(f"{_src_label(r.get('source'))} · {time_ago(r['ts'])} · exit: {r.get('exit')}",
+                                size=12, opacity=0.8, expand=True)], spacing=8),
                 ft.Text(r.get("cmd", ""), font_family="monospace", size=11, selectable=True)], tight=True)),
             actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
 
     def draw(_=None) -> None:
         state["f"] = next(iter(seg.selected))
+        state["r"] = risk_filter.value or "all"
         rows = []
         for r in filter(match, recs):
             ok = r.get("exit") in (0, None)
@@ -63,12 +84,9 @@ def activity_page(ctx: AppContext) -> ft.Control:
                                         color=ft.Colors.GREEN if ok else ft.Colors.ERROR),
                                 ft.Column([ft.Text(r.get("cmd", "").splitlines()[0][:70] if r.get("cmd") else "", font_family="monospace",
                                                    size=11, no_wrap=True),
-                                           ft.Text(f"{r.get('name') or '—'} · {time_ago(r['ts'])}", size=10, opacity=0.7)],
+                                           ft.Text(f"{_src_label(src)} · {r.get('name') or '—'} · {time_ago(r['ts'])}", size=10, opacity=0.7)],
                                           spacing=1, expand=True),
-                                ft.Container(ft.Text(_t("AI") if src == "ai" else src[:8], size=9, color=ft.Colors.WHITE),
-                                             bgcolor=ft.Colors.PRIMARY if src == "ai" else ft.Colors.OUTLINE,
-                                             padding=ft.Padding.symmetric(horizontal=5, vertical=1), border_radius=4),
-                                ft.Container(width=8, height=8, border_radius=4, bgcolor=RISK_COLORS.get(r.get("risk", "safe")))],
+                                risk_badge(r.get("risk"), lang)],
                                vertical_alignment=ft.CrossAxisAlignment.CENTER)))
         lst.controls = rows or [ft.Container(padding=24, content=ft.Text(
             _t("Loading…") if not recs else _t("Nothing logged yet."), opacity=0.7))]
@@ -168,8 +186,10 @@ def activity_page(ctx: AppContext) -> ft.Control:
 
     seg.on_change = draw
     search.on_change = draw
+    risk_filter.on_change = draw
     # initial fill without page.update (the page is being built)
     state["f"] = "all"
+    state["r"] = "all"
     lst.controls = [ft.Container(padding=24, content=ft.Text(_t("Loading…"), opacity=0.7))]
     page.run_task(_first, draw, ctx, recs)
     return ft.Container(padding=theme.SPACE, expand=True, content=ft.Column([
@@ -178,7 +198,8 @@ def activity_page(ctx: AppContext) -> ft.Control:
                 ft.IconButton(ft.Icons.VERIFIED, tooltip=_t("Verify integrity"), width=44, height=44, on_click=verify_integrity),
                 ft.IconButton(ft.Icons.DELETE_SWEEP, tooltip=_t("Clear log"), width=44, height=44, on_click=clear)], scroll=ft.ScrollMode.AUTO),
         ft.Text(_t("Commands this app ran on your servers (reads are not logged). Stored only on this device."), size=11, opacity=0.6),
-        search, seg, lst], expand=True, spacing=8))
+        ft.Row([search, risk_filter], spacing=8),
+        seg, lst], expand=True, spacing=8))
 
 
 async def _first(draw, ctx, recs) -> None:
