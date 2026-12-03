@@ -13,7 +13,7 @@ from services import packages as P
 from services.i18n import translate
 from services.runner import Step
 from .. import theme
-from ..components.common import toast
+from ..components.common import empty_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -87,7 +87,7 @@ class DiskView:
                                                         ft.ProgressBar(value=min(frac, 1))], spacing=4)))
         self.entries.controls = [ft.Text(_t("{path} — {size}").format(path=self.cwd, size=human_size(total * 1024)),
                                      weight=ft.FontWeight.W_600)] + (
-            rows or [ft.Text(_t("Nothing below this folder (or no access)."), opacity=0.7)])
+            rows or [empty_row(ft.Icons.FOLDER_OFF, _t("Nothing below this folder (or no access)."))])
         self.progress.visible = False
         self.page.update()
 
@@ -139,7 +139,7 @@ class DiskView:
                                 vertical_alignment=ft.CrossAxisAlignment.START)))
         if rows:
             rows.append(ft.FilledButton(_t("Clean selected…"), icon=ft.Icons.DELETE_SWEEP, on_click=lambda _: self.page.run_task(self.run_clean)))
-        self.clean.controls = rows or [ft.Text(_t("Nothing to clean was found."), opacity=0.7)]
+        self.clean.controls = rows or [empty_row(ft.Icons.CLEANING_SERVICES, _t("Nothing to clean was found."))]
         self.page.update()
 
     async def run_clean(self) -> None:

@@ -9,7 +9,7 @@ from services.i18n import translate
 from services.runner import Step
 from services.service_installer import InstanceStore
 from .. import theme
-from ..components.common import toast
+from ..components.common import empty_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -39,7 +39,7 @@ class ProfilesView:
         _t = self._t
         profs = self.store.all()
         if not profs:
-            self.body.controls = [ft.Text(_t("No profiles yet. Capture this server to create one."), opacity=0.7)]
+            self.body.controls = [empty_row(ft.Icons.PERSON_OFF, _t("No profiles yet. Capture this server to create one."))]
             self.page.update()
             return
         self.body.controls = [self._card(p) for p in profs]

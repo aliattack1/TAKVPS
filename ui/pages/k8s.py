@@ -5,7 +5,7 @@ from core.errors import TakError
 from services import k8s as K8S
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, empty_row, toast
 from ..context import AppContext
 
 
@@ -87,7 +87,7 @@ class K8sView:
         cols: list[ft.Control] = []
         if tab == "pods":
             if not self.pods:
-                cols.append(ft.Text(_t("No pods found."), opacity=0.7))
+                cols.append(empty_row(ft.Icons.PODS, _t("No pods found.")))
             for p in self.pods:
                 ok = p.status == "Running"
                 cols.append(ft.Container(
@@ -108,7 +108,7 @@ class K8sView:
                     ])))
         elif tab == "deployments":
             if not self.deployments:
-                cols.append(ft.Text(_t("No deployments found."), opacity=0.7))
+                cols.append(empty_row(ft.Icons.VIEW_MODULE, _t("No deployments found.")))
             for d in self.deployments:
                 cols.append(ft.Container(
                     border_radius=theme.RADIUS, padding=theme.SPACE,
@@ -121,7 +121,7 @@ class K8sView:
                     ], spacing=2)))
         elif tab == "services":
             if not self.services:
-                cols.append(ft.Text(_t("No services found."), opacity=0.7))
+                cols.append(empty_row(ft.Icons.LAN, _t("No services found.")))
             for s in self.services:
                 cols.append(ft.Container(
                     border_radius=theme.RADIUS, padding=theme.SPACE,
