@@ -11,7 +11,7 @@ import flet as ft
 from services import dns as D
 from services.i18n import translate
 from .. import theme
-from ..components.common import toast
+from ..components.common import empty_row, toast
 from ..context import AppContext
 
 _TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"]
@@ -93,7 +93,7 @@ class DNSView:
         data = await D.call(D.build_request("list_records", p, zone_id=zid, domain=zname))
         recs = D.parse_records(p, data)
         if not recs:
-            self.records.controls = [ft.Text(_t("No records (or the API call failed)."), opacity=0.7)]
+            self.records.controls = [empty_row(ft.Icons.LIST_ALT, _t("No records (or the API call failed)."))]
         else:
             self.records.controls = [self._record_row(p, zid, zname, r, i) for i, r in enumerate(recs)]
         self.page.update()

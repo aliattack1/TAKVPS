@@ -9,7 +9,7 @@ import flet as ft
 from core.fmt import human_size
 from services.i18n import translate
 from services.transfers import CANCELLED, DONE, FAILED, QUEUED, RUNNING, Transfer
-from ..components.common import toast
+from ..components.common import empty_row, toast
 from ..context import AppContext
 
 _LABEL = {QUEUED: "Queued", RUNNING: "Running", DONE: "Done", FAILED: "Failed", CANCELLED: "Cancelled"}
@@ -53,7 +53,7 @@ class TransfersView:
             ]))
             controls += [self._history_row(h) for h in history[:50]]
         if not controls:
-            controls = [ft.Text(_t("No transfers yet."), opacity=0.7)]
+            controls = [empty_row(ft.Icons.SYNC_ALT, _t("No transfers yet."))]
         self.col.controls = controls
         if update:
             self.page.update()

@@ -7,7 +7,7 @@ from core.errors import TakError
 from services import tunnels as T
 from services.i18n import translate
 from .. import theme
-from ..components.common import toast
+from ..components.common import empty_row, toast
 from ..context import AppContext
 
 
@@ -95,7 +95,7 @@ class TunnelsView:
                                            ft.TextButton(_t("Copy"), on_click=lambda _, a=t.address: self.page.run_task(self.ctx.terminal.copy_text, a)),
                                            ft.TextButton(_t("Stop"), on_click=lambda _, i=t.spec.id: self._stop(i))],
                                           wrap=True, spacing=4)], spacing=4)))
-        self.active.controls = act or [ft.Text(_t("No active tunnels."), opacity=0.7)]
+        self.active.controls = act or [empty_row(ft.Icons.VPN_KEY_OFF, _t("No active tunnels."))]
         favs = []
         for s in self.ctx.tunnel_favs.list(self.cid):
             favs.append(ft.Container(border_radius=theme.RADIUS, padding=theme.SPACE, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
@@ -106,7 +106,7 @@ class TunnelsView:
                                                      on_click=lambda _, s=s: self.page.run_task(self.start, s)),
                                 ft.IconButton(ft.Icons.DELETE, tooltip=_t("Remove from favorites"), width=40, height=40, on_click=lambda _, s=s: self._unfav(s))],
                                vertical_alignment=ft.CrossAxisAlignment.CENTER)))
-        self.favs.controls = favs or [ft.Text(_t("No favorites yet."), opacity=0.7)]
+        self.favs.controls = favs or [empty_row(ft.Icons.STAR_BORDER, _t("No favorites yet."))]
         try:
             self.page.update()
         except Exception:  # noqa: BLE001

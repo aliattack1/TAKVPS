@@ -454,6 +454,17 @@ def loading_row(label: str = "Loading…") -> ft.Control:
     ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
 
+def empty_row(icon: str, text: str) -> ft.Control:
+    """A compact inline empty-state for list placeholders — icon + text on one
+    row. Softer than a bare ``ft.Text`` but lighter than the full-page
+    ``empty_state``. Use ``empty_state`` when the empty list IS the page; this
+    is for an empty section inside a larger page (e.g. "No active tunnels")."""
+    return ft.Container(padding=SPACE_LG, content=ft.Row([
+        ft.Icon(icon, size=18, opacity=0.5),
+        ft.Text(text, size=12, opacity=0.7, expand=True),
+    ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+
+
 def error_state(message: str, retry: Optional[Callable[[], None]] = None,
                 lang: str = "en") -> ft.Control:
     """A modern centered error state — red icon + message + optional Retry.

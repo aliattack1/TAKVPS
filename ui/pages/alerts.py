@@ -17,6 +17,7 @@ from services.notifiers import (SPECS, build_request, decrypt_config,
                                 dispatch, encrypt_config, spec_for,
                                 validate_channel)
 from .. import theme
+from ..components.common import empty_row
 from ..context import AppContext
 
 
@@ -178,7 +179,7 @@ def alerts_page(ctx: AppContext) -> ft.Control:
                          content=ft.Row([ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.AMBER_700),
                                          ft.Column([ft.Text(a.title, weight=ft.FontWeight.W_600), ft.Text(a.detail, size=11, opacity=0.8),
                                                     ft.Text(time_ago(a.ts), size=10, opacity=0.6)], spacing=1, expand=True)]))
-            for a in ctx.alert_history] or [ft.Text(_t("No alerts yet."), opacity=0.7)]
+            for a in ctx.alert_history] or [empty_row(ft.Icons.NOTIFICATIONS_OFF, _t("No alerts yet."))]
     return ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
         ft.Text(_t("Alerts"), size=22, weight=ft.FontWeight.W_600),
         ft.Switch(label=_t("Alert me about problems on the connected server"), value=s.alerts_enabled, on_change=on_enabled),
