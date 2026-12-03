@@ -230,14 +230,18 @@ class Shell:
             fn(self.key)
 
     def _on_global_key(self, e) -> None:
-        """Global keyboard handler for non-terminal pages. Only Ctrl/Cmd+K is
-        intercepted — it opens the command palette; every other key passes
-        through to whichever control has focus. The terminal page bypasses this
-        (its PTY owns the keyboard), so Ctrl+K there goes to the remote app."""
-        if (getattr(e, "ctrl", False) or getattr(e, "meta", False)) \
-                and getattr(e, "key", "").lower() == "k":
+        """Global keyboard handler for non-terminal pages. Two shortcuts are
+        intercepted: Ctrl/Cmd+K opens the command palette, F1 opens the keyboard
+        shortcuts reference. Every other key passes through to whichever control
+        has focus. The terminal page bypasses this (its PTY owns the keyboard),
+        so Ctrl+K / F1 there go to the remote app."""
+        key = getattr(e, "key", "")
+        if (getattr(e, "ctrl", False) or getattr(e, "meta", False)) and key.lower() == "k":
             from .components.palette import open_palette
             open_palette(self.ctx)
+        elif key == "F1":
+            from .components.palette import open_shortcuts_help
+            open_shortcuts_help(self.ctx)
 
     def refresh(self) -> None:
         if self.key in LIVE_KEYS:
@@ -372,8 +376,15 @@ class Shell:
             content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Column([
                 ft.Text(text, size=13, selectable=True),
             ], tight=True, scroll=ft.ScrollMode.AUTO)),
-            actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())])
+            actions=[ft.TextButton(_t("Keyboard shortcuts"), on_click=lambda _: self._open_shortcuts()),
+                     ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
+
+    def _open_shortcuts(self) -> None:
+        """Open the keyboard-shortcuts reference from the page-help dialog."""
+        from .components.palette import open_shortcuts_help
+        self.page.pop_dialog()
+        open_shortcuts_help(self.ctx)
 
     # ---- layout ----
     def render(self) -> None:

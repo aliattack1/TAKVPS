@@ -172,6 +172,42 @@ def open_risk_legend(ctx) -> None:
         actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
 
 
+# Keyboard shortcuts reference — keys are language-neutral (Ctrl+K, F1, arrows);
+# only the descriptions are translated. Kept here because the palette is the
+# shortcuts hub: Ctrl+K opens it, F1 opens this reference, and the page-help
+# dialog links here too.
+_SHORTCUTS = [
+    ("Ctrl + K", "Open the command palette — search pages, servers, commands, recent runs."),
+    ("↑   ↓", "Move the selection within the palette."),
+    ("Enter", "Activate the selected entry (or run the top match)."),
+    ("Esc", "Close the palette or any dialog."),
+    ("Ctrl + ↑   Ctrl + ↓", "Scroll the terminal scrollback (Terminal page only)."),
+    ("F1", "Show this keyboard shortcuts reference."),
+]
+
+
+def open_shortcuts_help(ctx) -> None:
+    """The keyboard-shortcuts reference dialog. Opened by F1 (globally, on
+    non-terminal pages) + by a button in the page-help dialog. Lists every
+    shortcut the app exposes so users can discover Ctrl+K etc. without guessing."""
+    page = ctx.page
+    lang = ctx.store.data.language
+    _t = lambda s: translate(s, lang)  # noqa: E731
+    rows: list[ft.Control] = []
+    for keys, desc in _SHORTCUTS:
+        rows.append(ft.Row([
+            ft.Container(width=140, content=ft.Text(keys, size=12, weight=ft.FontWeight.W_600,
+                                                     font_family="monospace")),
+            ft.Text(_t(desc), size=12, expand=True, selectable=True),
+        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.START))
+    page.show_dialog(ft.AlertDialog(
+        modal=True, scrollable=True,
+        title=ft.Text(_t("Keyboard shortcuts"), weight=ft.FontWeight.W_600),
+        content=ft.Container(width=min(440, (page.width or 400) - 32),
+            content=ft.Column(rows, tight=True, spacing=10)),
+        actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
+
+
 def open_palette(ctx) -> None:
     page = ctx.page
     lang = ctx.store.data.language
