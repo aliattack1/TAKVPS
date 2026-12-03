@@ -28,6 +28,7 @@ class Settings:
     preset: str = "takvps"            # brand theme (neon green + cyan); see ui/theme.py TAKVPS_*
     accent: str = "#6ef535"           # brand neon green
     font_scale: float = 1.0
+    density: str = "compact"            # compact | comfortable | spacious (Flet VisualDensity)
     monitor_interval: float = 2.0
     nav_order: list[str] = field(default_factory=lambda: list(DEFAULT_NAV))
     safe_mode: bool = False

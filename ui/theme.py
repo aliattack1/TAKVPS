@@ -345,7 +345,7 @@ def register_persian_fonts(page: ft.Page) -> str | None:
 
 
 def apply(page: ft.Page, mode: str, preset: str, accent: str,
-          language: str = "en") -> None:
+          language: str = "en", density: str = "compact") -> None:
     """Apply theme to *page*.
 
     Args:
@@ -354,6 +354,9 @@ def apply(page: ft.Page, mode: str, preset: str, accent: str,
         accent: hex accent color (only used when preset == "default").
         language: UI language code ("en", "fa"). When "fa", the page is set
             to RTL and the Persian font is registered.
+        density: layout density ("compact", "comfortable", "spacious") — maps
+            to Flet's VisualDensity so users who want more breathing room
+            (or max information density) can pick.
     """
     seed, dark_surface = PRESETS.get(preset, PRESETS["takvps"])
     if preset == "default":
@@ -369,7 +372,10 @@ def apply(page: ft.Page, mode: str, preset: str, accent: str,
     # Build the Theme object. Flet's Theme has a `font_family` field that
     # sets the default font for all text controls.
     font_kw = {"font_family": persian_font} if persian_font else {}
-    density_kw = {"visual_density": ft.VisualDensity.COMPACT}
+    _DENSITY_MAP = {"compact": ft.VisualDensity.COMPACT,
+                    "comfortable": ft.VisualDensity.STANDARD,
+                    "spacious": ft.VisualDensity.COMFORTABLE}
+    density_kw = {"visual_density": _DENSITY_MAP.get(density, ft.VisualDensity.COMPACT)}
 
     if preset == "takvps":
         # Brand theme: full two-color ColorScheme (green + cyan) for both

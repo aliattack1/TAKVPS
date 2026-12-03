@@ -28,7 +28,7 @@ class ProfilesView:
             ft.Row([
                 ft.FilledButton(self._t("Capture this server"), icon=ft.Icons.ADD_A_PHOTO,
                                 on_click=lambda _: self._capture()),
-                ft.IconButton(ft.Icons.REFRESH, tooltip=_t("Refresh"), on_click=lambda _: self.render()),
+                ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), on_click=lambda _: self.render()),
             ], spacing=8),
             ft.Divider(),
             self.body,

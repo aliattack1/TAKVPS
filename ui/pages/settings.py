@@ -18,7 +18,7 @@ def settings_page(ctx: AppContext) -> ft.Control:
 
     def apply_and_save():
         store.save()
-        theme.apply(page, s.theme_mode, s.preset, s.accent, s.language)
+        theme.apply(page, s.theme_mode, s.preset, s.accent, s.language, s.density)
         # Force a full re-render so the navigation rail, drawer, and FAB get
         # rebuilt with the new language/RTL direction. Without this, switching
         # to Persian leaves the previously-rendered controls in LTR.
@@ -41,6 +41,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
     def set_accent(e):
         s.accent = e.control.data
         s.preset = "default"
+        apply_and_save()
+
+    def set_density(e):
+        s.density = list(e.control.selected)[0]
         apply_and_save()
 
     def set_safe(e):
@@ -214,6 +218,10 @@ def settings_page(ctx: AppContext) -> ft.Control:
         ft.SegmentedButton(selected=[s.theme_mode], on_change=set_mode,
                            segments=[ft.Segment(value=v, label=ft.Text(_t(v.title())))
                                      for v in ("light", "dark", "system")]),
+        ft.Text(_t("Density")),
+        ft.SegmentedButton(selected=[s.density], on_change=set_density,
+                           segments=[ft.Segment(value=v, label=ft.Text(_t(v.title())))
+                                     for v in ("compact", "comfortable", "spacious")]),
         ft.Dropdown(label=_t("Preset theme"), value=s.preset, on_select=set_preset,
                     options=[ft.DropdownOption(key=k, text=k.title()) for k in theme.PRESETS]),
         ft.Text(_t("Accent color")), swatches,
