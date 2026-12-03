@@ -25,7 +25,7 @@ from services import tmux as tmux_svc
 from services import term_search
 from services import mouse as mouse_svc
 from .. import theme
-from ..components.common import toast
+from ..components.common import risk_badge, risk_title, toast
 from ..context import AppContext
 
 BG, FG = "#0b0f14", "#d6dde6"
@@ -101,6 +101,36 @@ class TerminalController:
         w = (self.page.width or 400) - (96 if wide else 0) - 20
         h = (self.page.height or 700) - (300 if wide else 380)
         return max(20, int(w / (fs * 0.6))), max(8, int(h / (fs * 1.3)))
+
+    def check_risk(self) -> None:
+        """Classify the shell command under the cursor + show a risk_badge dialog.
+
+        Reads the terminal screen's current line (the grid row at the cursor).
+        Only meaningful at a shell prompt — when the alt screen is active
+        (vim/less/top) the cursor line isn't a command, so we say so instead of
+        misclassifying a line of editor text as 'destructive'. Closes the gap
+        where the unified risk language didn't reach the place commands are typed."""
+        s = self.session
+        if not s or not s.alive:
+            toast(self.page, self._t("No active session."), error=True)
+            return
+        if getattr(s.screen, "alt_active", False):
+            toast(self.page, self._t("Risk check is available at the shell prompt only."))
+            return
+        line = "".join(text for text, _st in s.screen.row_spans(s.screen.cy)).strip()
+        if not line:
+            toast(self.page, self._t("Type a command first."))
+            return
+        from services.risk import classify
+        rk = classify(line)
+        self.page.show_dialog(ft.AlertDialog(
+            title=risk_title(self._t("Risk check"), rk.level),
+            content=ft.Container(width=360, content=ft.Column([
+                ft.Text(line, font_family="monospace", size=11, selectable=True),
+                risk_badge(rk.level, self._lang),
+                ft.Text(rk.explanation, size=12, opacity=0.8, selectable=True),
+            ], spacing=8, tight=True)),
+            actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 
     def build(self) -> ft.Control:
         self.view = TerminalView(self)
@@ -869,6 +899,8 @@ class TerminalView:
                               on_click=lambda _: self._open_copy_dialog()),
                 ft.IconButton(ft.Icons.HISTORY, tooltip=self._t("Command history"), width=44, height=44,
                               on_click=lambda _: ctl.show_history_dialog()),
+                ft.IconButton(ft.Icons.SHIELD, tooltip=self._t("Risk check"), width=44, height=44,
+                              on_click=lambda _: ctl.check_risk()),
                 ft.IconButton(ft.Icons.SMART_TOY, tooltip=self._t("Ask AI about this output"), width=44, height=44,
                               on_click=lambda _: ctl.ask_ai_about_output()),
                 ft.IconButton(ft.Icons.HUB, tooltip=self._t("Persistent sessions (tmux)"), width=44, height=44,
