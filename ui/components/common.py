@@ -21,6 +21,26 @@ from ..theme import (
 )
 
 
+def fleet_health(profiles) -> str:
+    """Glance-level fleet health from each profile's ``last_connected`` time:
+    ``"ok"`` if every server was seen <24h ago, ``"warn"`` if any is stale
+    (>=24h), ``"error"`` if any was never connected, ``""`` if there are no
+    profiles. Pure — testable without Flet; drives the nav-rail health dot so
+    the fleet's state is visible at a glance without opening the Fleet page."""
+    import time
+    if not profiles:
+        return ""
+    now = time.time()
+    has_error = any(not (getattr(p, "last_connected", 0) or 0) for p in profiles)
+    has_warn = any((lambda lc: lc and now - lc >= 86400)(getattr(p, "last_connected", 0) or 0)
+                   for p in profiles)
+    if has_error:
+        return "error"
+    if has_warn:
+        return "warn"
+    return "ok"
+
+
 def safe_update(page) -> None:
     """Safely update the page. Does nothing if the page is not ready."""
     try:

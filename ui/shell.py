@@ -450,18 +450,33 @@ class Shell:
             # above and below the baseline). The width 90 gives Persian labels like
             # «پراکسی معکوس» room to render without ellipsis.
             rail_items: list[ft.Control] = []
+            from .components.common import fleet_health
+            health = fleet_health(self.ctx.conns.list()) if getattr(self.ctx, "conns", None) else ""
+            _HEALTH_COLOR = {"ok": ft.Colors.GREEN, "warn": ft.Colors.AMBER, "error": ft.Colors.RED}
             for i, d in enumerate(self.dests):
                 is_sel = i == self.index
+                icon_color = ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT
+                # Servers nav item carries a fleet-health dot (green/amber/red)
+                # so the fleet's state is visible at a glance from any page.
+                if d.key == "servers" and health:
+                    icon_ctrl = ft.Stack([
+                        ft.Icon(d.icon, size=22, color=icon_color),
+                        ft.Container(alignment=ft.Alignment.TOP_RIGHT, expand=True,
+                                     content=ft.Container(width=8, height=8, border_radius=4,
+                                                          bgcolor=_HEALTH_COLOR[health],
+                                                          border=ft.border.all(1.5, ft.Colors.SURFACE))),
+                    ], width=22, height=22)
+                else:
+                    icon_ctrl = ft.Icon(d.icon, size=22, color=icon_color)
                 rail_items.append(ft.Container(
                     ink=True, on_click=lambda _, i=i: self._select(i),
                     padding=ft.Padding.symmetric(horizontal=10, vertical=10),
                     bgcolor=ft.Colors.SECONDARY_CONTAINER if is_sel else None,
                     border_radius=RADIUS,
                     content=ft.Column([
-                        ft.Icon(d.icon, size=22,
-                                color=ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT),
+                        icon_ctrl,
                         ft.Text(d.label, size=11, no_wrap=True, text_align=ft.TextAlign.CENTER,
-                                color=ft.Colors.PRIMARY if is_sel else ft.Colors.ON_SURFACE_VARIANT),
+                                color=icon_color),
                     ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
                     width=90))
             rail_list = ft.ListView(rail_items, spacing=2, padding=ft.Padding.symmetric(vertical=8),
