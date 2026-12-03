@@ -36,7 +36,7 @@ class DNSView:
                               on_click=lambda _: self._open_provider_dialog()),
             ], spacing=8),
             ft.Row([self.zone_dd,
-                    ft.IconButton(ft.Icons.REFRESH, on_click=lambda _: self.page.run_task(self.load_zones)),
+                    ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), on_click=lambda _: self.page.run_task(self.load_zones)),
                     ft.FilledButton(self._t("Add record"), icon=ft.Icons.ADD,
                                     on_click=lambda _: self._open_record_dialog())], spacing=8),
             self.records,

@@ -31,7 +31,7 @@ class CertsView:
                                 on_click=lambda _: self.page.run_task(self.renew_all)),
                 ft.OutlinedButton(self._t("Issue new cert"), icon=ft.Icons.ADD_CARD,
                                   on_click=lambda _: self._open_issue_dialog()),
-                ft.IconButton(ft.Icons.REFRESH, on_click=lambda _: self.page.run_task(self.load)),
+                ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), on_click=lambda _: self.page.run_task(self.load)),
             ], spacing=8),
             ft.Divider(),
             self.body,

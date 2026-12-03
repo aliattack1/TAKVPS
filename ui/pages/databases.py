@@ -211,8 +211,8 @@ class DatabasesView:
         if self.table:
             res = self.result or D.Result(text="…")
             out.append(ft.Row([ft.Text(self._t("page {n}").format(n=self.page_no + 1) + (self._t(" {n} rows").format(n=self.total) if self.total else ""), size=12, expand=True),
-                               ft.IconButton(ft.Icons.CHEVRON_LEFT, width=40, height=40, disabled=self.page_no == 0, on_click=lambda _: self._page(-1)),
-                               ft.IconButton(ft.Icons.CHEVRON_RIGHT, width=40, height=40, disabled=len(res.rows) < D.PAGE, on_click=lambda _: self._page(1)),
+                               ft.IconButton(ft.Icons.CHEVRON_LEFT, tooltip=self._t("Previous page"), width=40, height=40, disabled=self.page_no == 0, on_click=lambda _: self._page(-1)),
+                               ft.IconButton(ft.Icons.CHEVRON_RIGHT, tooltip=self._t("Next page"), width=40, height=40, disabled=len(res.rows) < D.PAGE, on_click=lambda _: self._page(1)),
                                ft.TextButton(self._t("Structure"), on_click=lambda _: self.page.run_task(self.structure)),
                                ft.TextButton(self._t("Copy CSV"), on_click=lambda _: self.page.run_task(self.ctx.terminal.copy_text, to_csv(res)))],
                               wrap=True, spacing=0))

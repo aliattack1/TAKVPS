@@ -790,6 +790,8 @@ TRANSLATIONS = {
     "Type a command first.": "ابتدا یک فرمان تایپ کنید.",
     "Show value": "نمایش مقدار",
     "Remove from favorites": "حذف از برگزیده‌ها",
+    "Previous page": "صفحهٔ پیش",
+    "Next page": "صفحهٔ بعد",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",

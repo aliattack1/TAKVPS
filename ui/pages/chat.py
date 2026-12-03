@@ -488,7 +488,7 @@ class ChatView:
         self.usage = ft.Text("", size=11, opacity=0.6)
         self.input = ft.TextField(hint_text=self._t("Ask about your server…"), multiline=True, min_lines=1, max_lines=4,
                                   expand=True, border_radius=12)
-        self.send_btn = ft.IconButton(ft.Icons.SEND, on_click=lambda _: self._send(), width=48, height=48)
+        self.send_btn = ft.IconButton(ft.Icons.SEND, tooltip=self._t("Send"), on_click=lambda _: self._send(), width=48, height=48)
         self.profile_dd = ft.Dropdown(expand=True, on_select=self._on_profile, label=self._t("Model profile"))
         self.mode_dd = ft.Dropdown(expand=True, label=self._t("Mode"), value=ctl.mode, on_select=self._on_mode,
                                    options=[ft.DropdownOption(key=k, text=v) for k, v in MODES.items()])
