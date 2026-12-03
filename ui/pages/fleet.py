@@ -26,7 +26,7 @@ from storage.fleet_history import append_run as append_fleet_run
 from storage.settings import data_dir
 from storage.vault import VaultError
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, risk_badge, toast
 from ..context import AppContext
 
 _COLOR = {"ok": ft.Colors.GREEN, "warn": ft.Colors.AMBER_700, "crit": ft.Colors.RED, "down": ft.Colors.OUTLINE}
@@ -260,12 +260,14 @@ class FleetView:
             col.controls.append(ft.Text(_t("Or pick a saved snippet (global scope only)"),
                                          size=13, weight=ft.FontWeight.W_600))
             for sn in snippets[:20]:
+                rk = classify(sn.command)
                 col.controls.append(ft.Row([
                     ft.Icon(ft.Icons.BOLT, size=18, opacity=0.7),
                     ft.Column([ft.Text(sn.name, no_wrap=True, weight=ft.FontWeight.W_500),
                                 ft.Text(sn.command.splitlines()[0][:60] if sn.command else "",
                                          size=11, opacity=0.6, no_wrap=True)],
                                spacing=0, expand=True),
+                    risk_badge(rk.level, self._lang),
                     ft.IconButton(ft.Icons.PLAY_ARROW, tooltip=_t("Run on fleet"), width=44, height=44,
                                   on_click=lambda _, s=sn: self.page.run_task(self._run_snippet_on_fleet, s)),
                 ], spacing=4))
@@ -414,11 +416,13 @@ class FleetView:
     # ---- live dialog ----
     def _show_live_dialog(self, command: str, sudo: bool) -> None:
         _t = self._t
+        rk = classify(command)
         self.fleet_status.value = _t("Starting…")
         self._render_fleet_rows()
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Row([ft.Text(_t("Fleet run"), expand=True, weight=ft.FontWeight.W_600),
+                          risk_badge(rk.level, self._lang),
                           ft.Text(_t("sudo") if sudo else "", size=11, opacity=0.7)]),
             modal=True,
             content=ft.Container(width=480, height=min(420, (page.height or 600) - 200), content=ft.Column([
