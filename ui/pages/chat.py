@@ -24,7 +24,7 @@ from storage.ai_profiles import AIProfile
 from storage.chats import export_text
 from storage.vault import VaultError
 from .. import theme
-from ..components.common import confirm, risk_badge, toast
+from ..components.common import confirm, empty_row, risk_badge, toast
 from ..context import AppContext
 
 QUICK = [("Explain this output", "Explain this terminal output in plain language."),
@@ -945,7 +945,7 @@ def open_profiles(ctx: AppContext, on_change: Optional[Callable[[], None]] = Non
                 ft.IconButton(ft.Icons.EDIT, tooltip=_t("Edit"), width=44, height=44,
                               on_click=lambda _, p=p: open_profile_editor(ctx, p, changed)),
                 ft.IconButton(ft.Icons.DELETE, tooltip=_t("Delete"), width=44, height=44, on_click=delete)]))
-        col.controls = rows or [ft.Text(_t("No profiles yet. Add one to start chatting."), opacity=0.7)]
+        col.controls = rows or [empty_row(ft.Icons.SMART_TOY, _t("No profiles yet. Add one to start chatting."))]
 
     draw()
     page.show_dialog(ft.AlertDialog(

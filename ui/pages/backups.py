@@ -18,7 +18,7 @@ from services.snippets import new_id
 from services.transfers import unique_local_path
 from storage.settings import data_dir, resolve_download_dir
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, empty_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -209,7 +209,7 @@ class BackupsView:
                             ft.IconButton(ft.Icons.DELETE, tooltip=_t("Delete"), width=44, height=44,
                                           on_click=lambda _, e=e: self._delete(e))],
                             vertical_alignment=ft.CrossAxisAlignment.CENTER)))
-                rows = rows or [ft.Text(_t("No backups in that folder yet."), opacity=0.7)]
+                rows = rows or [empty_row(ft.Icons.FOLDER_OFF, _t("No backups in that folder yet."))]
             except TakError:
                 rows = [ft.Text(_t("That folder doesn't exist yet. It's created by the first backup."), opacity=0.7)]
         self.existing.controls = rows

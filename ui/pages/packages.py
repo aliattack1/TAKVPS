@@ -9,7 +9,7 @@ from services.i18n import translate
 from services.risk import classify
 from services.runner import Step
 from .. import theme
-from ..components.common import loading_row, toast
+from ..components.common import empty_row, loading_row, toast
 from ..components.runsheet import run_in_sheet
 from ..context import AppContext
 
@@ -268,7 +268,7 @@ class PackagesView:
                                 ft.FilledTonalButton(_t("Install"), height=40, on_click=lambda _, n=p.name: self.page.run_task(
                                     self.operate, _t("Install {name}").format(name=n), P.cmd_install(self.pm, [n])))],
                                vertical_alignment=ft.CrossAxisAlignment.CENTER)))
-        return out or [ft.Container(padding=24, content=ft.Text(_t("No packages found."), opacity=0.7))]
+        return out or [empty_row(ft.Icons.INVENTORY_2, _t("No packages found."))]
 
 
 def packages_page(ctx: AppContext) -> ft.Control:

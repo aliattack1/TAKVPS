@@ -5,7 +5,7 @@ from core.errors import TakError
 from services import reverse_proxy as RP
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, empty_row, toast
 from ..context import AppContext
 
 
@@ -81,7 +81,7 @@ class ProxyView:
                                           (_t("Reverse proxy"), "proxy"),
                                           (_t("PHP-FPM site"), "php")]:
                     cols.append(self._template_card(label, tmpl_name))
-        self.list.controls = cols or [ft.Text(_t("No data."), opacity=0.7)]
+        self.list.controls = cols or [empty_row(ft.Icons.LAN, _t("No data."))]
         self.page.update()
 
     def _template_card(self, label: str, tmpl_name: str) -> ft.Control:
