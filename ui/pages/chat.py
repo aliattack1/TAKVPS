@@ -24,11 +24,9 @@ from storage.ai_profiles import AIProfile
 from storage.chats import export_text
 from storage.vault import VaultError
 from .. import theme
-from ..components.common import confirm, toast
+from ..components.common import confirm, risk_badge, toast
 from ..context import AppContext
 
-RISK_COLORS = {"safe": ft.Colors.GREEN, "writes": ft.Colors.AMBER_700, "destructive": ft.Colors.ORANGE_800,
-               "dangerous": ft.Colors.RED}
 QUICK = [("Explain this output", "Explain this terminal output in plain language."),
          ("Why did this fail?", "Why did this fail? Give the most likely cause and how to confirm it."),
          ("Fix this error", "Suggest a fix for this error."),
@@ -724,9 +722,7 @@ class ChatView:
             r = classify(b.content)
             cmd = b.content.strip()
             rows.append(ft.Row([
-                ft.Container(ft.Text(r.level.upper(), size=10, weight=ft.FontWeight.W_700, color=ft.Colors.WHITE),
-                             bgcolor=RISK_COLORS[r.level], padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-                             border_radius=4),
+                risk_badge(r.level, self._lang),
                 ft.Text(r.explanation + ("  ·  may print secrets" if r.sensitive else ""), size=11, expand=True)],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER))
             rows.append(ft.Row([
