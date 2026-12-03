@@ -57,6 +57,32 @@ Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 - Persian translations for the 3 sort labels, with ZWNJ.
 - 13 new tests (full suite: 886 passed).
 
+### Added — command palette UX (risk-aware hub)
+The topbar search button already opened a palette, but it was a flat list with
+no risk cues, no recent commands, no keyboard nav, and no way to learn the
+risk color language. Upgraded into a true command palette:
+- **Risk badges in the palette** — snippet + recent-command items now carry a
+  `risk_level` and render the same `risk_badge` as the confirmation dialog, so
+  a destructive command is visibly red *before* you run it from the palette.
+  Closes the safety gap where the unified risk language didn't reach the hub.
+  `services.palette.Item` gained a `risk_level` field.
+- **Recent commands** — the last 12 commands from the activity log appear as
+  "Repeat: <cmd>" entries; selecting one re-runs it through the existing
+  risk-gated `run_snippet` path (gate + execution + logging all apply).
+- **Risk-tier legend** — a "Risk tiers help" entry opens a dialog teaching the
+  four tiers (green/amber/red/deep-red) with badge + description + example
+  command each. The palette is now also the entry point to learning the color
+  language, capping the risk-spine learnability story.
+- **Section grouping** — results are grouped under translated headers (Pages /
+  Servers / Commands / Recent / Services / Containers / Sites / Files / Help)
+  instead of a flat list. New pure `group_of()` / `group_by()` helpers.
+- **Keyboard navigation** — ↑/↓ move the selection, Enter activates, Esc
+  closes. The page's previous `on_keyboard_event` (e.g. the terminal's) is
+  saved and restored on close so palette keys never collide with page keys.
+- Persian translations for the new section/kind labels + legend strings, ZWNJ.
+- 16 new tests in `tests/test_palette_ux.py` (full suite: 902 passed).
+
+
 ### Fixed
 - **Android `versionCode` now increases per build** — Myket (and Google Play /
   CafeBazaar) reject an upload whose integer `versionCode` is not strictly
