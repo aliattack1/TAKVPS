@@ -11,7 +11,7 @@ from core.fmt import human_duration, human_size
 from services.i18n import translate
 from services.monitor import Metrics, ProcInfo, Thresholds, level, overall_level
 from .. import theme
-from ..components.common import card, confirm, toast
+from ..components.common import card, confirm, empty_row, loading_row, toast
 from ..components.gauge import LEVEL_COLORS, LineChartSpark, RingGauge
 from ..context import AppContext
 
@@ -233,14 +233,14 @@ class MonitorView:
             ft.Row([ft.Text(str(i), width=24, size=12),
                     ft.ProgressBar(value=v / 100, color=LEVEL_COLORS[level(v, t.cpu)], expand=True),
                     ft.Text(f"{v:.0f}%", width=44, size=12, text_align=ft.TextAlign.END)])
-            for i, v in enumerate(m.cores)] or [ft.Text(self._t("Collecting…"), size=12, opacity=0.6)]
+            for i, v in enumerate(m.cores)] or [loading_row(self._t("Collecting…"))]
 
         self.disks_col.controls = [
             ft.Column([ft.Row([ft.Text(d.mount, expand=True, no_wrap=True),
                                ft.Text(f"{human_size(d.used_kb * 1024)} / {human_size(d.size_kb * 1024)}  "
                                        f"({d.pct}%)", size=12)]),
                        ft.ProgressBar(value=d.pct / 100, color=LEVEL_COLORS[level(d.pct, t.disk)])],
-                      spacing=4) for d in m.mounts] or [ft.Text(self._t("No block-device mounts found."), size=12, opacity=0.6)]
+                      spacing=4) for d in m.mounts] or [empty_row(ft.Icons.STORAGE, self._t("No block-device mounts found."))]
 
         self.net_col.controls = [_kv(f"{i}", f"↓ {_rate(d)}   ↑ {_rate(u)}") for i, (d, u) in m.net.items()]
         self.net_col.controls.append(_kv(self._t("Disk I/O"), f"R {_rate(m.disk_read)}   W {_rate(m.disk_write)}"))
@@ -261,8 +261,7 @@ class MonitorView:
     def _draw_procs(self, m: Metrics) -> None:
         procs = m.top_cpu if self.proc_mode == "cpu" else m.top_mem
         if not procs:
-            self.proc_col.controls = [ft.Text(self._t("Process list not available on this server."),
-                                              size=12, opacity=0.6)]
+            self.proc_col.controls = [empty_row(ft.Icons.LIST_OFF, self._t("Process list not available on this server."))]
             return
         self.proc_col.controls = [
             ft.Text(self._t("CPU % is the average since each process started, not the live value.")
