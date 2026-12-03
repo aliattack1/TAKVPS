@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import flet as ft
 
-from core.fmt import human_duration, human_size
+from core.fmt import human_duration, human_size, time_ago
 from core.ssh_client import Status
 from services.i18n import translate
 from .. import theme
-from ..components.common import card, empty_state
+from ..components.common import card, empty_state, risk_badge
 from ..context import AppContext
 
 _SUDO = {"root": "Root user", "passwordless": "Passwordless sudo",
@@ -82,4 +82,28 @@ def overview_page(ctx: AppContext) -> ft.Control:
         ft.FilledTonalButton(_t("Refresh"), icon=ft.Icons.REFRESH, on_click=refresh, disabled=not connected),
         ft.OutlinedButton(_t("Disconnect"), icon=ft.Icons.POWER_SETTINGS_NEW, on_click=disconnect,
                           disabled=not connected)]))
+
+    # Mini recent-activity feed for THIS server — a risk_badge per row extends
+    # the unified risk language to the dashboard, so you land on the overview
+    # and immediately see what was last run here (and how risky) without opening
+    # the Activity page. Falls away silently if nothing's been run yet.
+    recs = [r for r in ctx.activity.recent(80) if r.get("conn") == p.id][:5]
+    if recs:
+        rows: list[ft.Control] = []
+        for r in recs:
+            ok = r.get("exit") in (0, None)
+            cmd1 = (r.get("cmd") or "").splitlines()[0][:48] or "—"
+            rows.append(ft.Row([
+                ft.Icon(ft.Icons.CHECK_CIRCLE if ok else ft.Icons.ERROR, size=16,
+                        color=ft.Colors.GREEN if ok else ft.Colors.ERROR),
+                ft.Text(cmd1, font_family="monospace", size=11, expand=True, no_wrap=True),
+                ft.Text(time_ago(r["ts"]), size=10, opacity=0.6, no_wrap=True),
+                risk_badge(r.get("risk"), lang),
+            ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        controls.append(card(ft.Column([
+            ft.Row([ft.Text(_t("Recent on this server"), size=13, weight=ft.FontWeight.W_600, expand=True),
+                    ft.TextButton(_t("All"), on_click=lambda _: ctx.navigate("activity"))],
+                   spacing=0),
+            *rows,
+        ], spacing=6)))
     return ft.ListView(controls, padding=theme.SPACE, spacing=theme.SPACE, expand=True)

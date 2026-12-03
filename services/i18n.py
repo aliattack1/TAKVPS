@@ -774,6 +774,7 @@ TRANSLATIONS = {
     "Dangerous — can take the server offline or lock you out.": "خطرناک — ممکن است سرور را از کار بیندازد یا شما را بیرون کند.",
     "All risk": "همه ریسک‌ها",
     "Filter by risk": "پالایش بر اساس ریسک",
+    "Recent on this server": "اخیر روی این سرور",
     "Import connections": "وارد کردن اتصال‌ها",
     "Export connections": "خروجی اتصال‌ها",
     "Connection saved": "اتصال ذخیره شد",
