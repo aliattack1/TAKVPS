@@ -88,6 +88,10 @@ PAGE_HELP = {
     "nginx. The deploy pipeline clones → builds → stages to /var/www → writes the web-server block → "
     "reloads. Each deployed site appears as a tile here and in Tools.",
     "tools": "Tools hub: one tap to any manager page.",
+    "widget": "Home-screen widget: deploys a tiny probe (cron, every 5 min) that publishes the "
+    "server's health score as JSON, and shows the URL to paste into the Android widget. "
+    "The widget refreshes every 30 min + on tap; the app doesn't need to stay running. "
+    "Rotate the token or remove the endpoint here too.",
     "settings": "Settings: theme, monitoring, files, AI assistant, terminal, editor, security, "
     "backup & restore, fleet concurrency, per-server AI prompts.",
     "servers": "Connection manager: add/edit/duplicate/delete servers. Tags, color, jump host. "
@@ -171,6 +175,10 @@ PERSIAN_PAGE_HELP = {
     "11ty، Gatsby، Vite، VuePress، Docusaurus، MkDocs، Next.js، Zola)، Caddy (HTTPS خودکار) یا nginx را انتخاب کنید. "
     "خط لوله: clone → build → stage به /var/www → نوشتن بلوک وب‌سرور → reload.",
     "tools": "هاب ابزارها: یک ضربه به هر صفحه مدیریتی.",
+    "widget": "ابزارک صفحهٔ اصلی: یک کاوشک کوچک (کرون، هر ۵ دقیقه) که امتیاز سلامت سرور را "
+    "به‌صورت JSON منتشر می‌کند و نشانی‌ای را که باید در ابزارک اندروید بچسبانید نشان می‌دهد. "
+    "ابزارک هر ۳۰ دقیقه و با هر لمس به‌روز می‌شود؛ لازم نیست اپ باز بماند. چرخش توکن و "
+    "حذف نقطه‌پایانی هم همین‌جاست.",
     "settings": "تنظیمات: پوسته، نظارت، فایل‌ها، دستیار هوش مصنوعی، ترمینال، ویرایشگر، امنیت، "
     "بکاپ و بازیابی، همزمانی عملیات گروهی، دستورات هوش مصنوعی برای هر سرور.",
     "servers": "مدیر اتصال: افزودن/ویرایش/تکثیر/حذف سرورها. برچسب‌ها، رنگ، jump host. "

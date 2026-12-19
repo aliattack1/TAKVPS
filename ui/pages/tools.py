@@ -31,6 +31,7 @@ TOOLS = [
     ("profiles", "Profiles", I.DASHBOARD_CUSTOMIZE, "Capture + replay a server's setup"),
     ("onboarding", "Onboarding", I.ROCKET_LAUNCH, "Secure a fresh server step by step"),
     ("statuspage", "Status page", I.PUBLIC, "Generate + deploy an HTML status page"),
+    ("widget", "Home-screen widget", I.WIDGETS, "VPS health score on your Android home screen"),
     ("health", "Health score", I.HEALTH_AND_SAFETY, "0-100 with fixes"),
     ("diskusage", "Disk usage", I.PIE_CHART, "What uses space + cleanup"),
     ("databases", "Databases", I.STORAGE, "MySQL, Postgres, SQLite, Redis"),
