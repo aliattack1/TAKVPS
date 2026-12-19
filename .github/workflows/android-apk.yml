@@ -153,8 +153,13 @@ jobs:
             echo "ERROR: WidgetConfigActivity MISSING from APK manifest."
             exit 1
           }
-          unzip -l "$APK" | grep -q "res/.*/widget_info.xml" || {
-            echo "ERROR: widget_info.xml resource MISSING from APK."
+          RES=$("${BUILD_TOOLS}aapt2" dump resources "$APK")
+          echo "$RES" | grep -q "xml/widget_info" || {
+            echo "ERROR: widget_info resource MISSING from APK resource table."
+            exit 1
+          }
+          echo "$RES" | grep -q "layout/widget_health" || {
+            echo "ERROR: widget_health layout MISSING from APK resource table."
             exit 1
           }
           echo "OK: widget receiver + config activity + resources present in APK"
