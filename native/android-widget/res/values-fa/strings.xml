@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">تک‌وی‌پی‌اس</string>
+    <string name="widget_out_of">/ ۱۰۰</string>
+    <string name="widget_waiting">در انتظار نخستین بررسی…</string>
+    <string name="widget_refreshing">در حال به‌روزرسانی…</string>
+    <string name="widget_error">خطا: %1$s — برای تلاش دوباره لمس کنید</string>
+    <string name="widget_settings_desc">تنظیمات ابزارک</string>
+    <string name="widget_description">امتیاز سلامت سرور روی صفحهٔ اصلی</string>
+    <string name="widget_config_title">ابزارک تک‌وی‌پی‌اس</string>
+    <string name="widget_config_hint">نشانی ابزارک را از اپ کپی کنید: اتصال به سرور → ابزارها → ابزارک صفحهٔ اصلی → کپی نشانی.</string>
+    <string name="widget_config_hint_url">http://server/takvps-widget/&lt;token&gt;/widget.json</string>
+    <string name="widget_config_save">ذخیره</string>
+    <string name="widget_config_invalid">نشانی باید با http:// یا https:// شروع شود</string>
+</resources>

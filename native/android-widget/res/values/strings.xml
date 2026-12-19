@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">TAKVPS</string>
+    <string name="widget_host"></string>
+    <string name="widget_out_of">/ 100</string>
+    <string name="widget_waiting">Waiting for first check…</string>
+    <string name="widget_refreshing">Refreshing…</string>
+    <string name="widget_error">Error: %1$s — tap to retry</string>
+    <string name="widget_settings_desc">Widget settings</string>
+    <string name="widget_description">VPS health score on your home screen</string>
+    <string name="widget_config_title">TAKVPS widget</string>
+    <string name="widget_config_hint">Paste the widget URL from the app: Connect to your server → Tools → Home-screen widget → Copy URL.</string>
+    <string name="widget_config_hint_url">http://server/takvps-widget/&lt;token&gt;/widget.json</string>
+    <string name="widget_config_save">Save</string>
+    <string name="widget_config_invalid">URL must start with http:// or https://</string>
+</resources>

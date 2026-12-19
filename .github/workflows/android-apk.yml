@@ -56,6 +56,11 @@ jobs:
           sed -i 's|const mobilePyPiUrl = "https://pypi.flet.dev";|const mobilePyPiUrl = "https://pypi.flet.dev/";|' "$file"
           grep -n mobilePyPiUrl "$file"
 
+      - name: Inject home-screen widget (native Android)
+        # Adds the AppWidgetProvider + config activity + resources into the
+        # flutter project the pre-fetch step just rendered. Idempotent.
+        run: python scripts/patch_android_widget.py build/flutter/android
+
       - name: Build signed APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
