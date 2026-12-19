@@ -60,6 +60,26 @@ jobs:
         # flutter project the pre-fetch step just rendered. Idempotent.
         run: python scripts/patch_android_widget.py build/flutter/android
 
+      - name: Compile-check widget Java (fast fail)
+        # javac the widget sources against the real android.jar BEFORE the
+        # 5-minute Gradle build, so a Java error fails in seconds instead.
+        # The JDK was set up above; android.jar installs into /tmp (re-fetched
+        # per run — ~60MB, small next to the Gradle build itself).
+        env:
+          WIDGET_ANDROID_JAR: /tmp/android-sdk/platforms/android-34/android.jar
+        run: |
+          set -e
+          if [ ! -f "$WIDGET_ANDROID_JAR" ]; then
+            mkdir -p /tmp/android-sdk/cmdline-tools/latest
+            curl -sL -o /tmp/cmdtools.zip \
+              "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            unzip -q /tmp/cmdtools.zip -d /tmp/android-sdk/cmdline-tools-tmp
+            mv /tmp/android-sdk/cmdline-tools-tmp/cmdline-tools/* /tmp/android-sdk/cmdline-tools/latest/
+            yes | /tmp/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/tmp/android-sdk \
+              "platforms;android-34" > /dev/null
+          fi
+          python scripts/check_widget_compiles.py
+
       - name: Build unsigned APK (no keystore needed)
         run: |
           flet build apk --verbose --yes \

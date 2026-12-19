@@ -44,7 +44,7 @@ public class WidgetProvider extends AppWidgetProvider {
     public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
         for (int id : appWidgetIds) {
             String url = WidgetConfig.loadUrl(context, id);
-            RemoteViews views = WidgetUi.bind(context, url, null, null, null, null);
+            RemoteViews views = WidgetUi.bind(context, url, null, null, null);
             // Tap = refresh (open config on long-press via the layout's other button).
             views.setOnClickPendingIntent(R.id.widget_root,
                     refreshPendingIntent(context, id));
@@ -68,7 +68,7 @@ public class WidgetProvider extends AppWidgetProvider {
                 AppWidgetManager mgr = AppWidgetManager.getInstance(context);
                 for (int w : ids) {
                     RemoteViews views = WidgetUi.bind(context,
-                            WidgetConfig.loadUrl(context, w), null, null, null, "refreshing");
+                            WidgetConfig.loadUrl(context, w), null, null, "refreshing");
                     views.setOnClickPendingIntent(R.id.widget_root,
                             refreshPendingIntent(context, w));
                     views.setOnClickPendingIntent(R.id.widget_settings,
@@ -130,7 +130,7 @@ public class WidgetProvider extends AppWidgetProvider {
                             err = e.getClass().getSimpleName();
                         }
                     }
-                    RemoteViews views = WidgetUi.bind(context, url, d, null, null, err);
+                    RemoteViews views = WidgetUi.bind(context, url, d, err, null);
                     views.setOnClickPendingIntent(R.id.widget_root,
                             refreshPendingIntent(context, id));
                     views.setOnClickPendingIntent(R.id.widget_settings,
