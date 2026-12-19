@@ -63,6 +63,11 @@ all built automatically by GitHub Actions.
 - **Outbound alert channels** — Telegram, Discord, ntfy, Pushover, webhook.
 - **Off-server backup destinations** — S3, Backblaze B2, SFTP, rclone.
 - **Status page** — generate + deploy a responsive HTML status page.
+- **Android home-screen widget** — the server's health score (0-100) on your
+  home screen. The app deploys a tiny cron probe to the VPS that publishes the
+  score as JSON behind an unguessable token URL; the native widget (bundled in
+  the APK, no extra app needed) polls it every 30 min + on tap. Same score
+  formula as the in-app Health page.
 - Fleet runner — run a command across all saved servers in parallel.
 - Tamper-evident activity log (SHA-256 hash chain).
 

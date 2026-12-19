@@ -10,6 +10,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 (features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
 
+### Added — Android home-screen widget (VPS health at a glance)
+A native Android app widget showing the connected server's health score
+(0-100, colored green/amber/red) on the device's home screen, without keeping
+the app running.
+
+- **Endpoint (`services/widget_endpoint.py`)** — the app deploys a tiny probe
+  script + `/etc/cron.d` entry (every 5 min) + a Caddy/nginx site block to the
+  VPS, publishing `widget.json` behind an unguessable 24-hex-char token URL.
+  The probe's awk computes the **same score as the in-app Health page**
+  (identical penalty tiers); a unit test cross-checks awk vs
+  `services.health.compute()` on the same `HEALTH_CMD` output so they can
+  never drift. Bare-IP hosts get an `http://` site (no TLS for IPs); domains
+  get normal auto-HTTPS blocks.
+- **Native widget (`native/android-widget/`)** — `AppWidgetProvider` +
+  config activity in plain Java (no extra dependencies: `HttpsURLConnection`
+  + `org.json`), 4×2 dark layout matching the app's theme, tap-to-refresh +
+  30-min system refresh, networking on a background `HandlerThread` (never
+  the main thread), per-widget URL in `SharedPreferences`, English + Persian
+  strings (RTL-safe). Removed widgets clean up their prefs.
+- **Build injection (`scripts/patch_android_widget.py`)** — flet's
+  `[tool.flet.android.receiver]` pyproject support can't emit the
+  `<meta-data android.appwidget.provider>` pointer a widget requires, so an
+  idempotent CI step (both APK workflows, after the serious_python patch)
+  copies the Java/res tree into the generated Android project and merges the
+  receiver + config activity into the manifest. Java sources keep their own
+  absolute package dir, so a fork with a different org still works.
+- **In-app page (Tools → Home-screen widget)** — deploy / rotate-token /
+  remove the endpoint via the run sheet, with the paste-ready URL + copy
+  button; token + host persist in settings. Registered in the nav rail,
+  Tools hub, and per-page help. Persian translations for all 22 new strings.
+- 25 new tests (endpoint 18 incl. the awk-vs-Python score invariant; patch
+  script 7 incl. idempotency + namespace-fork + resource cross-references).
+  Full suite: 933 passed.
+
 ### Added — first slice of next-version-ideas.md (v1.8 quick wins)
 - **Risk-tiered confirmation visual language (H3)** — the risk classifier
   already graded every command into safe / writes / destructive / dangerous,
