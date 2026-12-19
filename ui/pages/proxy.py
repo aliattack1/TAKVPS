@@ -54,7 +54,7 @@ class ProxyView:
         info = self.info
         if not info or not info.kind:
             cols.append(ft.Column([
-                ft.Icon(ft.Icons.LAN_OUTAGE, size=36, opacity=0.4),
+                ft.Icon(ft.Icons.LINK_OFF, size=36, opacity=0.4),
                 ft.Text(_t("No reverse proxy detected."), weight=ft.FontWeight.W_600),
                 ft.Text(_t("This page manages Caddy or Traefik. Install one:\n"
                            "• Caddy: apt install caddy\n"

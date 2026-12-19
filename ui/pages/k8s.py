@@ -87,7 +87,7 @@ class K8sView:
         cols: list[ft.Control] = []
         if tab == "pods":
             if not self.pods:
-                cols.append(empty_row(ft.Icons.PODS, _t("No pods found.")))
+                cols.append(empty_row(ft.Icons.VIEW_MODULE, _t("No pods found.")))
             for p in self.pods:
                 ok = p.status == "Running"
                 cols.append(ft.Container(

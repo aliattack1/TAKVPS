@@ -261,7 +261,7 @@ class MonitorView:
     def _draw_procs(self, m: Metrics) -> None:
         procs = m.top_cpu if self.proc_mode == "cpu" else m.top_mem
         if not procs:
-            self.proc_col.controls = [empty_row(ft.Icons.LIST_OFF, self._t("Process list not available on this server."))]
+            self.proc_col.controls = [empty_row(ft.Icons.PLAYLIST_REMOVE, self._t("Process list not available on this server."))]
             return
         self.proc_col.controls = [
             ft.Text(self._t("CPU % is the average since each process started, not the live value.")

@@ -257,7 +257,7 @@ def connections_page(ctx: AppContext) -> ft.Control:
             ft.DropdownOption(key="recent", text=_t("Sort: Recent")),
             ft.DropdownOption(key="status", text=_t("Sort: Status")),
         ],
-        on_change=lambda _: (sort_mode.__setitem__(0, sort_dd.value or "name"), paint_body()))
+        on_select=lambda e: (sort_mode.__setitem__(0, sort_dd.value or "name"), paint_body()))
     controls_row = ft.Row([filter_bar, sort_dd], spacing=theme.SPACE_SM,
                           vertical_alignment=ft.CrossAxisAlignment.CENTER)
     controls_row.visible = len(profiles) > 1

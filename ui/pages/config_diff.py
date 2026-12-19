@@ -58,7 +58,7 @@ async def open_diff_dialog(ctx: AppContext) -> None:
         if is_local and not others and source_dd.value == "server":
             source_dd.value = "local"
         page.update()
-    source_dd.on_change = _on_source
+    source_dd.on_select = _on_source
 
     async def _pick_local(_):
         try:
