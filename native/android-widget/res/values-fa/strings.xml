@@ -1,15 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_title">تک‌وی‌پی‌اس</string>
-    <string name="widget_out_of">/ ۱۰۰</string>
-    <string name="widget_waiting">در انتظار نخستین بررسی…</string>
-    <string name="widget_refreshing">در حال به‌روزرسانی…</string>
-    <string name="widget_error">خطا: %1$s — برای تلاش دوباره لمس کنید</string>
     <string name="widget_settings_desc">تنظیمات ابزارک</string>
-    <string name="widget_description">امتیاز سلامت سرور روی صفحهٔ اصلی</string>
+
+    <string name="widget_label_metrics">شاخص‌های سرور</string>
+    <string name="widget_desc_widget_metrics">پردازنده، حافظه، سوئپ و دیسک روی صفحهٔ اصلی</string>
+    <string name="widget_label_metrics_bar">نوار شاخص‌ها</string>
+    <string name="widget_desc_widget_metrics_bar">درصد پردازنده/حافظه/سوئپ/دیسک در یک خط</string>
+    <string name="widget_label_docker">داکر</string>
+    <string name="widget_desc_widget_docker">کانتینرهای در حال اجرا و وضعیتشان</string>
+    <string name="widget_label_commands">فرمان‌ها</string>
+    <string name="widget_desc_widget_commands">دکمه‌های یک‌ضربهای برای فرمان‌های ذخیرهشده</string>
+    <string name="widget_label_games">سرورهای بازی</string>
+    <string name="widget_desc_widget_games">وضعیت زندهٔ سرورهای بازی میزبانی‌شده</string>
+    <string name="widget_label_firewall">فایروال</string>
+    <string name="widget_desc_widget_firewall">نوع فایروال و وضعیت فعال بودن</string>
+    <string name="widget_label_status">وضعیت سرور</string>
+    <string name="widget_desc_widget_status">کاشی کوچک روشن/خاموش + آپ‌تایم + بار سرور</string>
+
+    <string name="widget_cpu">پردازنده</string>
+    <string name="widget_ram">حافظه</string>
+    <string name="widget_swap">سوئپ</string>
+    <string name="widget_disk">دیسک</string>
+
+    <string name="widget_refreshing">در حال به‌روزرسانی…</string>
+    <string name="widget_ssh_fail">اتصال ناموفق — برای تلاش دوباره لمس کنید</string>
+    <string name="widget_pick_server">در تنظیمات یک سرور انتخاب کنید</string>
+    <string name="widget_running">در حال اجرا</string>
+    <string name="widget_no_containers">کانتینری نیست</string>
+    <string name="widget_no_commands">فرمانی نیست — اول در اپ اضافه کنید</string>
+    <string name="widget_no_games">سرور بازی نصب نشده است</string>
+    <string name="widget_tap_command">برای اجرا، فرمان را لمس کنید</string>
+    <string name="widget_up">آنلاین</string>
+    <string name="widget_down">آفلاین</string>
+    <string name="widget_fw_active">فعال</string>
+    <string name="widget_fw_inactive">غیرفعال</string>
+    <string name="widget_fw_none">فایروالی پیدا نشد</string>
+
     <string name="widget_config_title">ابزارک تک‌وی‌پی‌اس</string>
-    <string name="widget_config_hint">نشانی ابزارک را از اپ کپی کنید: اتصال به سرور → ابزارها → ابزارک صفحهٔ اصلی → کپی نشانی.</string>
-    <string name="widget_config_hint_url">http://server/takvps-widget/&lt;token&gt;/widget.json</string>
+    <string name="widget_config_hint">همه‌چیز مستقیم از گوشی شما از طریق SSH اجرا می‌شود — چیزی روی سرور نصب نمی‌شود.</string>
+    <string name="widget_config_pick_server">سرور</string>
+    <string name="widget_config_no_servers">هنوز سروری اضافه نشده — اول در اپ اضافه کنید، بعد ابزارک را بگذارید.</string>
+    <string name="widget_config_pick_commands">فرمان‌های نمایش‌داده‌شده</string>
+    <string name="widget_config_pick_games">بازی‌های نمایش‌داده‌شده</string>
+    <string name="widget_config_no_commands">فرمان ذخیره‌شده‌ای نیست — اول در صفحهٔ فرمان‌ها بسازید.</string>
+    <string name="widget_config_no_games">سرور بازی نصب نیست — اول از صفحهٔ بازی‌ها نصب کنید.</string>
+    <string name="widget_config_interval">بازهٔ به‌روزرسانی</string>
+    <string name="widget_config_manual">دستی</string>
     <string name="widget_config_save">ذخیره</string>
-    <string name="widget_config_invalid">نشانی باید با http:// یا https:// شروع شود</string>
+    <string name="widget_config_need_server">اول یک سرور انتخاب کنید</string>
 </resources>

@@ -70,11 +70,6 @@ class Settings:
     files_hidden: bool = False
     file_bookmarks: list[str] = field(default_factory=list)   # starred folder paths
     download_dir: str = ""
-    # Home-screen widget endpoint (services/widget_endpoint.py): the token is
-    # the unguessable path piece of the deployed URL; host is where it was
-    # deployed (shown so the page can offer the right URL on revisit).
-    widget_token: str = ""
-    widget_host: str = ""
     thr_cpu: list[int] = field(default_factory=lambda: [70, 90])
     thr_ram: list[int] = field(default_factory=lambda: [80, 92])
     thr_disk: list[int] = field(default_factory=lambda: [80, 92])

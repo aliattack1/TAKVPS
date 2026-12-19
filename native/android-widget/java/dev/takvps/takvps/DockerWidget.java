@@ -1,0 +1,108 @@
+package dev.takvps.takvps;
+
+import android.appwidget.AppWidgetManager;
+import android.content.Context;
+import android.widget.RemoteViews;
+
+import org.json.JSONObject;
+
+/**
+ * Docker widget (4×2): running / total containers + the per-container list
+ * with state colors. Same `docker ps` the app's Docker page runs —
+ * client-side, no server-side endpoint.
+ */
+public class DockerWidget extends BaseWidget {
+    // NOTE: docker --format Go templates are NOT used here — cookiecutter
+    // renders every template file and chokes on Jinja-looking double braces.
+    // Parse the plain `docker ps` table with awk instead: name is the last
+    // column, state comes from the STATUS column text ("Up …" / "Exited …").
+    private static final String PS_CMD =
+            "docker ps -a 2>/dev/null | awk 'NR>1{st=\"other\"; "
+            + "if ($0 ~ / Up /) st=\"running\"; "
+            + "else if ($0 ~ /Exited/ || $0 ~ /Dead/ || $0 ~ /Created/) st=\"stopped\"; "
+            + "print $NF \"|\" st}' | head -6; "
+            + "echo ---; "
+            + "docker ps -a 2>/dev/null | awk '{if ($0 ~ / Up /) r++; if (NR>1) t++} "
+            + "END{print r+0; print t+0}'";
+
+    @Override
+    int layout() {
+        return R.layout.widget_docker;
+    }
+
+    @Override
+    void bindBusy(Context ctx, AppWidgetManager mgr, int id) {
+        RemoteViews v = base(ctx, id, null);
+        v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_refreshing));
+        mgr.updateAppWidget(id, v);
+    }
+
+    @Override
+    void refresh(final Context ctx, final AppWidgetManager mgr, final int id) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                ServerStore.Server s = serverOf(ctx, id);
+                RemoteViews v = base(ctx, id, s);
+                if (s == null) {
+                    v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_pick_server));
+                    mgr.updateAppWidget(id, v);
+                    return;
+                }
+                Ssh.Result r = Ssh.exec(s, PS_CMD, 15000);
+                if (r == null || !r.ok() || !r.out.contains("---")) {
+                    v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_ssh_fail));
+                    v.setTextColor(R.id.docker_summary, Ui.COLOR_CRIT);
+                    mgr.updateAppWidget(id, v);
+                    schedule(ctx, id);
+                    return;
+                }
+                String[] parts = r.out.split("---");
+                String[] lines = parts[0].split("\n");
+                String[] counts = parts[1].trim().split("\n");
+                int running = 0, total = 0;
+                try {
+                    running = Integer.parseInt(counts[0].trim());
+                    total = Integer.parseInt(counts[counts.length - 1].trim());
+                } catch (Exception ignored) {
+                }
+                v.setTextViewText(R.id.docker_summary,
+                        running + " / " + total + " " + ctx.getString(R.string.widget_running));
+                v.setTextColor(R.id.docker_summary,
+                        running == 0 ? Ui.COLOR_WARN : Ui.COLOR_OK);
+
+                StringBuilder sb = new StringBuilder();
+                int shown = 0;
+                for (String line : lines) {
+                    String t = line.trim();
+                    if (t.isEmpty() || !t.contains("|")) {
+                        continue;
+                    }
+                    int bar = t.indexOf('|');
+                    String name = t.substring(0, bar);
+                    String state = t.substring(bar + 1);
+                    String mark = "running".equals(state) ? "●" : "stopped".equals(state) ? "○" : "•";
+                    sb.append(mark).append(' ').append(name).append("  ·  ")
+                            .append(state).append('\n');
+                    shown++;
+                }
+                if (shown == 0) {
+                    sb.append(ctx.getString(R.string.widget_no_containers));
+                }
+                v.setTextViewText(R.id.docker_list, sb.toString().trim());
+                mgr.updateAppWidget(id, v);
+                schedule(ctx, id);
+            }
+        });
+    }
+
+    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_docker);
+        v.setTextViewText(R.id.docker_host,
+                s == null ? "Docker" : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+        v.setOnClickPendingIntent(R.id.widget_root,
+                refreshPendingIntent(ctx, id, DockerWidget.class));
+        v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));
+        return v;
+    }
+}

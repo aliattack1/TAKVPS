@@ -1,6 +1,6 @@
 """One-off local check: patch the REAL flet 1.1.4 template zip and render it
 with cookiecutter using a realistic extra_context, then assert the widget
-survives. Not part of the suite (needs network); run manually:
+family survives. Not part of the suite (needs network); run manually:
     python scripts/check_template_render_e2e.py
 """
 import sys
@@ -14,11 +14,12 @@ sys.path.insert(0, str(REPO / "tests"))
 
 from patch_flet_template import find_template_zip, patch_zip  # noqa: E402
 
-URL = "https://github.com/flet-dev/flet/releases/download/v1.1.4/flet-build-template.zip"
+WIDGET_CLASSES = ["MetricsWidget", "MetricsBarWidget", "DockerWidget",
+                  "CommandsWidget", "GamesWidget", "FirewallWidget",
+                  "StatusWidget"]
 
 
 def main() -> int:
-    # Ensure the real template is in the cache.
     z = find_template_zip()
     print("template:", z)
     patch_zip(z)
@@ -31,10 +32,6 @@ def main() -> int:
             zf.extractall(tpl)
         out = Path(td) / "rendered"
         out.mkdir()
-        # Realistic extra_context (subset of flet's template_data keys).
-        # Realistic extra_context: cookiecutter.json defaults + the _options
-        # keys flet passes (every key the template dereferences, with the
-        # same shapes flet's normalize_* functions produce).
         from collections import OrderedDict
         opts = OrderedDict([
             ("android_activity", {"intent_filters": []}),
@@ -85,16 +82,23 @@ def main() -> int:
         )
         rendered = out / "flutter"
         man = (rendered / "android/app/src/main/AndroidManifest.xml").read_text()
-        assert "dev.takvps.takvps.WidgetProvider" in man, "receiver missing!"
-        assert "android.appwidget.provider" in man, "meta-data missing!"
+        for cls in WIDGET_CLASSES:
+            assert f"dev.takvps.takvps.{cls}" in man, f"{cls} receiver missing!"
         assert "WidgetConfigActivity" in man, "config activity missing!"
-        j = rendered / "android/app/src/main/java/dev/takvps/takvps/WidgetProvider.java"
-        assert j.is_file(), "java file missing!"
-        r = rendered / "android/app/src/main/res/xml/widget_info.xml"
-        assert r.is_file(), "res file missing!"
-        # The template's own Jinja blocks must still render to valid XML:
+        assert "RECEIVE_BOOT_COMPLETED" in man, "boot permission missing!"
+        assert man.count("APPWIDGET_UPDATE") == 7, man.count("APPWIDGET_UPDATE")
         assert "{%" not in man and "{{" not in man, "unrendered Jinja left!"
-        print("E2E OK: real template renders with the widget intact")
+        # all 7 java files + resources + jars land in the rendered tree
+        for cls in WIDGET_CLASSES:
+            assert (rendered / f"android/app/src/main/java/dev/takvps/takvps/{cls}.java").is_file(), cls
+        for res in ("widget_metrics_info", "widget_status_info", "widget_docker_info"):
+            assert (rendered / f"android/app/src/main/res/xml/{res}.xml").is_file(), res
+        assert (rendered / "android/app/src/main/res/layout/widget_metrics.xml").is_file()
+        assert (rendered / "android/app/libs/jsch-0.2.26.jar").is_file(), "jsch jar missing!"
+        # gradle carries the libs fileTree
+        gradle = (rendered / "android/app/build.gradle.kts").read_text()
+        assert "takvps-widget-libs" in gradle and "libs" in gradle
+        print("E2E OK: real template renders with all 7 widgets intact")
     return 0
 
 

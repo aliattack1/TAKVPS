@@ -121,8 +121,12 @@ def main() -> int:
         r_java = gen_r_java(tmp)
         out = tmp / "classes"
         out.mkdir()
+        # Classpath: android.jar + the vendored jars (JSch, eddsa) the widget
+        # SSH layer uses; Gradle gets them via libs/ in the real build.
+        libs = sorted((SRC / "libs").glob("*.jar"))
+        cp = str(jar) + "".join(f":{l}" for l in libs)
         cmd = [javac, "-source", "8", "-target", "8",
-               "-classpath", str(jar), "-d", str(out),
+               "-classpath", cp, "-d", str(out),
                str(r_java), *(str(p) for p in java_src)]
         # -source/-target 8 matches the Android minSdk 24 baseline (no
         # desugaring needed for anything the widget uses).
@@ -133,7 +137,8 @@ def main() -> int:
             return 1
         n = len(list(out.rglob("*.class")))
         print(f"check_widget_compiles: OK — {len(java_src)} sources + R.java "
-              f"compile clean against {jar.name} ({n} class files)")
+              f"compile clean against {jar.name} + {len(libs)} lib jar(s) "
+              f"({n} class files)")
     return 0
 
 

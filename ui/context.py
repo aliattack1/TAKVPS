@@ -100,6 +100,9 @@ class AppContext:
         self.activity = ActivityLog(data_dir() / "activity.jsonl")
         self.snippets = SnippetStore(data_dir() / "snippets.json")
         self.snippet_runs = RunHistory(data_dir() / "snippet_runs.jsonl")
+        # Home-screen widgets (native Android) read widget_export.json from
+        # the data dir; keep it fresh at boot. Save paths below re-export.
+        self._export_for_widgets()
         self._sudo_pw: Optional[str] = None                # memory only, cleared on (dis)connect
         self.page_hooks: dict[str, Callable[[str], None]] = {}   # called with the visible page key
         self.chat = None                                   # set by the shell
@@ -141,6 +144,16 @@ class AppContext:
                 cb()
             except Exception:  # noqa: BLE001
                 pass
+
+    def _export_for_widgets(self) -> None:
+        """Refresh widget_export.json for the native home-screen widgets.
+        Called at boot and after every connection/snippet save — never
+        raises (a stale export never blocks the app)."""
+        try:
+            from services import widget_bridge
+            widget_bridge.write_export(self.conns, self.vault, self.snippets)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _monitor_update(self, m) -> None:
         if self.monitor_view:

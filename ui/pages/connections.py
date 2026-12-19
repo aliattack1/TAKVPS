@@ -96,11 +96,13 @@ def connections_page(ctx: AppContext) -> ft.Control:
     def menu(p: ConnectionProfile) -> ft.Control:
         async def dup(_):
             ctx.conns.duplicate(p.id)
+            ctx._export_for_widgets()
             ctx.refresh_ui()
 
         def delete(_):
             def do():
                 ctx.conns.delete(p.id)
+                ctx._export_for_widgets()
                 ctx.refresh_ui()
             confirm(page, _t("Delete server?"),
                     f"'{p.name}' " + _t("and its saved credentials will be removed."),
@@ -533,6 +535,7 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
             if has_secret and not await ctx.ensure_unlocked():
                 return
             ctx.conns.save(prof, sec if has_secret else None, ctx.vault)
+            ctx._export_for_widgets()
         except (ConnectionConfigError, VaultError) as e:
             toast(page, str(e), error=True)
             return

@@ -1,22 +1,25 @@
-"""Home-screen widget setup page: deploys the poll endpoint to the server,
-shows the URL to paste into the Android widget, and tears it down again.
+"""Home-screen widgets page: explains the 7 client-side widgets and keeps
+the exported server/command/game list fresh.
 
-The Android widget itself is native code injected at build time
-(native/android-widget/ + scripts/patch_android_widget.py). This page only
-manages the SERVER side (services/widget_endpoint.py):
-  • Generate a token, deploy probe + cron + web-server block
-  • Show the widget URL (copy button) — paste it in the widget's config screen
-  • Rotate the token or remove the endpoint entirely
+The widgets are native Android code injected at build time
+(native/android-widget/ + scripts/patch_flet_template.py). They connect over
+SSH straight from the phone — nothing is deployed to the server, no cron,
+no endpoint, no URL. Setup on the home screen is just picking one of the
+servers already saved in the app.
+
+This page's job:
+  • re-export widget_export.json (usually automatic on every save, but a
+    manual button covers edge cases like restoring a backup)
+  • show which servers/commands/games the widgets can currently see
 """
 from __future__ import annotations
 
 import flet as ft
 
-from services import widget_endpoint as WE
+from services import widget_bridge
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, toast
-from ..components.runsheet import run_in_sheet
+from ..components.common import card
 from ..context import AppContext
 
 
@@ -26,178 +29,68 @@ class WidgetView:
         self._lang = ctx.store.data.language
         self._t = lambda s: translate(s, self._lang)  # noqa: E731
         _t = self._t
-        s = ctx.store.data
-        connected = ctx.ssh.status.value == "connected"
-        p = ctx.active
 
-        # ---- fields ----------------------------------------------------
-        self.host_field = ft.TextField(
-            label=_t("Domain or IP the widget will use"),
-            hint_text="status.example.com  ·  203.0.113.7",
-            value=s.widget_host or (p.host if p else ""),
-            border_radius=theme.RADIUS_MD, dense=True,
-            disabled=not connected)
-        self.web_dd = ft.Dropdown(label=_t("Web server"), value="caddy", dense=True,
-                                  options=[ft.DropdownOption(key="caddy", text="Caddy"),
-                                           ft.DropdownOption(key="nginx", text="nginx")],
-                                  disabled=not connected)
         self.status = ft.Text("", size=12, opacity=0.75, selectable=True)
-        self.url_box = ft.TextField(label=_t("Widget URL"), dense=True, read_only=True,
-                                    border_radius=theme.RADIUS_MD, visible=False)
-        self.url_row = ft.Row([self.url_box,
-                               ft.IconButton(ft.Icons.CONTENT_COPY, tooltip=_t("Copy URL"),
-                                             width=44, height=44, on_click=self.copy_url,
-                                             visible=False)],
-                              spacing=4)
-        self.url_row.visible = False
 
         self.control = ft.ListView(padding=theme.SPACE, spacing=theme.SPACE, controls=[
-            ft.Text(_t("Home-screen widget"), size=22, weight=ft.FontWeight.W_600),
-            ft.Text(_t("Show this server's health score on your Android home screen. "
-                       "The app deploys a tiny probe to the server (cron every 5 min) that "
-                       "publishes a JSON score; the widget polls it — the app doesn't need "
-                       "to stay running."), size=12, opacity=0.7),
-            self._card(ft.Column([
-                ft.Text(_t("1 · Deploy the endpoint"), size=14, weight=ft.FontWeight.W_600),
-                self.host_field, self.web_dd,
-                ft.Row([
-                    ft.FilledButton(_t("Deploy"), icon=ft.Icons.ROCKET_LAUNCH,
-                                    on_click=lambda _: self.page.run_task(self.deploy),
-                                    disabled=not connected),
-                    ft.OutlinedButton(_t("Rotate token"), icon=ft.Icons.REFRESH,
-                                      on_click=lambda _: self.page.run_task(self.rotate),
-                                      disabled=not connected),
-                    ft.OutlinedButton(_t("Remove"), icon=ft.Icons.DELETE_OUTLINE,
-                                      on_click=lambda _: self.page.run_task(self.remove),
-                                      disabled=not connected),
-                ], wrap=True, spacing=8),
+            ft.Text(_t("Home-screen widgets"), size=22, weight=ft.FontWeight.W_600),
+            ft.Text(_t("Widgets run over SSH straight from your phone — nothing is "
+                       "installed on the server, no URL, no cron. Add one from your "
+                       "launcher's widget list and pick a server; that's the whole setup."),
+                    size=12, opacity=0.7),
+            self._variants_card(),
+            self._list_card(_t("Servers the widgets can see"), "servers"),
+            self._list_card(_t("Commands the widget can run"), "commands"),
+            self._list_card(_t("Game servers"), "games"),
+            ft.Row([
+                ft.FilledButton(_t("Re-export now"), icon=ft.Icons.REFRESH,
+                                on_click=lambda _: self.page.run_task(self.reexport)),
                 self.status,
-            ], spacing=8)),
-            self._card(ft.Column([
-                ft.Text(_t("2 · Add the widget"), size=14, weight=ft.FontWeight.W_600),
-                ft.Text(_t("Long-press your Android home screen → Widgets → TAKVPS → "
-                           "Health. Paste the URL from step 1 when it asks. The widget "
-                           "refreshes every 30 minutes and every time you tap it."),
-                        size=12, opacity=0.8),
-                self.url_row,
-            ], spacing=8)),
-            *([] if connected else [self._card(ft.Row([
-                ft.Icon(ft.Icons.WIFI_OFF, color=ft.Colors.ERROR),
-                ft.Text(_t("Connect to a server first — the endpoint is deployed over SSH."),
-                        expand=True)]))]),
+            ], spacing=8),
         ])
 
-    def _card(self, content: ft.Control) -> ft.Container:
-        return ft.Container(padding=theme.SPACE, border_radius=theme.RADIUS,
-                            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH, content=content)
+    # ---- cards ------------------------------------------------------
+    def _variants_card(self) -> ft.Control:
+        _t = self._t
+        rows = [ft.Row([ft.Text(name, weight=ft.FontWeight.W_600, expand=True),
+                        ft.Container(ft.Text(size, size=11),
+                                     bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                                     border_radius=theme.RADIUS_PILL, padding=6),
+                        ft.Text(desc, size=12, opacity=0.75, expand=3)],
+                       spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+                for name, size, desc in
+                [(_t("Server metrics"), "4×2", _t("CPU, RAM, swap and disk — live bars")),
+                 (_t("Metrics bar"), "4×1", _t("One line: CPU / RAM / swap / disk percentages")),
+                 (_t("Docker"), "4×2", _t("Docker containers and their states")),
+                 (_t("Commands"), "4×2", _t("One-tap buttons for your saved commands")),
+                 (_t("Game servers"), "4×2", _t("Status of your hosted game servers")),
+                 (_t("Firewall"), "4×1", _t("Firewall backend and active state")),
+                 (_t("Server status"), "2×1", _t("Tiny online/offline + uptime + load tile"))]]
+        return card(ft.Column([ft.Text(_t("The 7 widgets"), size=14,
+                                       weight=ft.FontWeight.W_600)] + rows, spacing=6))
 
-    # ---------------------------------------------------------------- state
-    def _refresh_url(self) -> None:
-        """Show the deployed URL (https for domains, http for bare IPs)."""
-        s = self.ctx.store.data
-        if not s.widget_token or not s.widget_host:
-            return
-        host = s.widget_host
-        scheme = "http" if WE._is_bare_ip(host) else "https"
-        self.url_box.value = WE.widget_url(scheme, host, s.widget_token)
-        self.url_box.visible = True
-        self.url_row.visible = True
+    def _list_card(self, title: str, key: str) -> ft.Control:
+        data = widget_bridge.current_export()
+        items = data.get(key, [])
+        body = ft.Text(" · ".join(str(i.get("name") or i.get("unit") or "?") for i in items[:8])
+                       or self._t("(none yet)"), size=12, selectable=True)
+        return card(ft.Column([
+            ft.Row([ft.Text(title, size=13, weight=ft.FontWeight.W_600, expand=True),
+                    ft.Text(str(len(items)), size=12, opacity=0.6)], spacing=8),
+            body], spacing=4))
 
-    def _save(self, token: str, host: str) -> None:
-        s = self.ctx.store.data
-        s.widget_token, s.widget_host = token, host
-        self.ctx.store.save()
-        self._refresh_url()
-        self.page.update()
-
-    # --------------------------------------------------------------- actions
-    async def deploy(self) -> None:
-        _t, s = self._t, self.ctx.store.data
-        host = (self.host_field.value or "").strip()
-        if not host:
-            self.status.value = _t("Enter the domain or IP the widget will fetch from.")
-            self.page.update()
-            return
-        token = s.widget_token or WE.new_token()
-        self.status.value = _t("Deploying probe + cron + web config…")
-        self.page.update()
-        rep = await run_in_sheet(
-            self.ctx, _t("Deploy widget endpoint"),
-            WE.deploy_steps(token, host=host, use_caddy=self.web_dd.value == "caddy"),
-            {"kind": "widget", "name": "deploy", "command": "widget endpoint deploy",
-             "risk": "writes"})
-        if rep is not None and rep.ok:
-            self._save(token, host)
-            self.status.value = _t("Deployed. Paste the URL below into the widget.")
-        else:
-            self.status.value = _t("Deployment failed — see the run sheet.")
-
-    async def rotate(self) -> None:
-        """New token: deploy a fresh token dir + cron, forget the old one."""
-        _t, s = self._t, self.ctx.store.data
-        if not s.widget_token:
-            self.status.value = _t("Nothing deployed yet.")
-            self.page.update()
-            return
-        host = s.widget_host
-        token = WE.new_token()
-        rep = await run_in_sheet(
-            self.ctx, _t("Rotate widget token"),
-            WE.deploy_steps(token, host=host, use_caddy=self.web_dd.value == "caddy")
-            + [x for x in WE.remove_steps() if x.cmd.startswith("rm -f")],  # old cron only
-            {"kind": "widget", "name": "rotate", "command": "widget token rotate",
-             "risk": "writes"})
-        if rep is not None and rep.ok:
-            self._save(token, host)
-            self.status.value = _t("Token rotated. Update the URL in your widget.")
-        else:
-            self.status.value = _t("Rotation failed — the old endpoint still works.")
-
-    async def remove(self) -> None:
-        _t, s = self._t, self.ctx.store.data
-        if not s.widget_token:
-            self.status.value = _t("Nothing deployed yet.")
-            self.page.update()
-            return
-        if not await confirm(self.page, _t("Remove the widget endpoint?"),
-                             _t("Deletes the probe, cron entry and web root from the "
-                                "server. Widgets using it stop updating."),
-                             yes_label=_t("Remove")):
-            return
-        rep = await run_in_sheet(
-            self.ctx, _t("Remove widget endpoint"), WE.remove_steps(),
-            {"kind": "widget", "name": "remove", "command": "widget endpoint remove",
-             "risk": "destructive"})
-        if rep is not None and rep.ok:
-            s.widget_token, s.widget_host = "", ""
-            self.ctx.store.save()
-            self.url_box.visible = False
-            self.url_row.visible = False
-            self.status.value = _t("Removed. Existing widgets will stop updating.")
-            self.page.update()
-        else:
-            self.status.value = _t("Removal failed — see the run sheet.")
-
-    def copy_url(self, _) -> None:
-        if self.url_box.value:
-            self.page.run_task(_copy, self.page, self.url_box.value)
-
-    def build(self) -> ft.Control:
-        self._refresh_url()
-        return self.control
-
-
-async def _copy(page: ft.Page, text: str) -> None:
-    try:
-        await page.clipboard.set(text)
-        toast(page, "Copied")
-    except Exception:  # noqa: BLE001
+    # ---- actions ----------------------------------------------------
+    async def reexport(self) -> None:
+        _t = self._t
         try:
-            page.set_clipboard(text)
-            toast(page, "Copied")
-        except Exception:  # noqa: BLE001
-            pass
+            widget_bridge.write_export(self.ctx.conns, self.ctx.vault,
+                                       self.ctx.snippets)
+            n = len(widget_bridge.current_export().get("servers", []))
+            self.status.value = _t("Exported — {n} server(s) visible to widgets").format(n=n)
+        except Exception as e:  # noqa: BLE001
+            self.status.value = f"{e}"
+        self.page.update()
 
 
 def widget_page(ctx: AppContext) -> ft.Control:
-    return WidgetView(ctx).build()
+    return WidgetView(ctx).control

@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Inject the TAKVPS home-screen widget (native Android code) into a flet
+"""Inject the TAKVPS home-screen widgets (native Android code) into a flet
 build's generated Flutter/Android project.
 
-Run it AFTER the flutter template has been rendered (i.e. after a first
-`flet build apk` pass — CI runs the real build right after) and BEFORE the
-final APK assembly. It is idempotent: running twice leaves the same tree.
+Client-side widget family (7 widgets, all SSH-from-phone via JSch):
+  Metrics 4×2 + 4×1, Docker, Commands, Games, Firewall 4×1, Status 2×1.
 
-Why a patch step: flet's `[tool.flet.android.receiver]` pyproject support
-cannot emit the `<meta-data android:name="android.appwidget.provider">`
-pointer the widget requires, and the template renders once (hash-stamped),
-so injecting between pre-fetch and build is safe — the same pattern as the
-existing serious_python mobilePyPiUrl patch in CI.
+Run AFTER the flutter template has been rendered (the CI pre-fetch pass does
+it) and BEFORE the final APK assembly. Idempotent.
 
 What it does:
-  1. Reads the namespace from android/app/build.gradle.kts (dev.takvps.takvps).
-  2. Copies native/android-widget/java/**  → android/app/src/main/java/<ns>/
-  3. Copies native/android-widget/res/**   → android/app/src/main/res/
-  4. Merges <receiver> + <activity> into android/app/src/main/AndroidManifest.xml
-     (marker-comment guarded, no XML libs — plain text splice so the template's
-     Jinja leftovers are never touched).
+  1. Copies native/android-widget/java/** → android/app/src/main/java/
+  2. Copies native/android-widget/res/**  → android/app/src/main/res/
+  3. Copies native/android-widget/libs/*.jar → android/app/libs/ (JSch + eddsa)
+  4. Adds the vendored jars to the gradle dependencies block (marker-guarded).
+  5. Merges the 7 <receiver> blocks + config <activity> + RECEIVE_BOOT_COMPLETED
+     permission into AndroidManifest.xml (marker-guarded plain-text splice).
 
-Exit codes: 0 = patched (or already patched), 1 = misconfiguration.
+scripts/patch_flet_template.py does the same to the CACHED template so the
+(re-)render itself carries the widgets; this patcher covers the rendered
+tree and is the belt-and-braces second layer.
 """
 from __future__ import annotations
 
@@ -32,18 +30,42 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "native" / "android-widget"
 
-RECEIVER_BLOCK = """\
-        <!-- takvps-widget:begin (managed by scripts/patch_android_widget.py) -->
-        <receiver
-            android:name="dev.takvps.takvps.WidgetProvider"
+# (class, label string) for the 7 widgets. The @xml/... info resource is
+# derived from the class name below (MetricsWidget → widget_metrics_info).
+WIDGETS = [
+    ("MetricsWidget", "@string/widget_label_metrics"),
+    ("MetricsBarWidget", "@string/widget_label_metrics_bar"),
+    ("DockerWidget", "@string/widget_label_docker"),
+    ("CommandsWidget", "@string/widget_label_commands"),
+    ("GamesWidget", "@string/widget_label_games"),
+    ("FirewallWidget", "@string/widget_label_firewall"),
+    ("StatusWidget", "@string/widget_label_status"),
+]
+
+
+def info_res(cls: str) -> str:
+    """MetricsWidget → @xml/widget_metrics_info (matches res/xml/*.xml)."""
+    stem = cls[:-len("Widget")]                       # MetricsBar
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", stem).lower()
+    return f"@xml/widget_{snake}_info"
+
+
+RECEIVERS_XML = "\n".join(
+    f"""        <receiver
+            android:name="dev.takvps.takvps.{cls}"
+            android:label="{label}"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info" />
-        </receiver>
+                android:resource="{info_res(cls)}" />
+        </receiver>"""
+    for cls, label in WIDGETS)
+
+MANIFEST_BLOCK = f"""\
+        <!-- takvps-widget:begin (managed by scripts/patch_android_widget.py) -->
         <activity
             android:name="dev.takvps.takvps.WidgetConfigActivity"
             android:exported="true"
@@ -52,10 +74,20 @@ RECEIVER_BLOCK = """\
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+{RECEIVERS_XML}
         <!-- takvps-widget:end -->"""
+
+# Inserted before </manifest> with its own marker. NOT a plain
+# "RECEIVE_BOOT_COMPLETED" string check: flet's template already mentions
+# that permission inside a Jinja {% else %} branch that only renders when a
+# permission is disabled — string presence in the source means nothing.
+BOOT_PERM_MARK = "<!-- takvps-widget-perm -->"
+BOOT_PERM = (f'{BOOT_PERM_MARK}\n'
+             '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />')
 
 MARK_BEGIN = "<!-- takvps-widget:begin"
 MARK_END = "takvps-widget:end -->"
+GRADLE_MARK = "// takvps-widget-libs"
 
 
 def fail(msg: str) -> None:
@@ -72,7 +104,6 @@ def read_namespace(gradle: Path) -> str:
 
 
 def copy_tree(src: Path, dst: Path) -> list[Path]:
-    """Copy src → dst recursively, overwriting. Returns copied file paths."""
     if not src.is_dir():
         fail(f"missing source dir {src}")
     files = []
@@ -88,18 +119,50 @@ def copy_tree(src: Path, dst: Path) -> list[Path]:
 
 
 def patch_manifest(manifest: Path) -> str:
-    """Merge receiver + activity into the rendered AndroidManifest.xml."""
     text = manifest.read_text(encoding="utf-8")
-    if MARK_BEGIN in text:
-        return "manifest already patched"
-    if "</application>" not in text:
-        fail(f"no </application> in {manifest}")
-    patched = text.replace("</application>",
-                           f"{RECEIVER_BLOCK}\n    </application>", 1)
-    if patched == text:
-        fail("manifest replace failed")
-    manifest.write_text(patched, encoding="utf-8")
-    return "manifest patched"
+    changed = False
+    if MARK_BEGIN not in text:
+        if "</application>" not in text:
+            fail(f"no </application> in {manifest}")
+        text = text.replace("</application>",
+                            f"{MANIFEST_BLOCK}\n    </application>", 1)
+        changed = True
+    if BOOT_PERM_MARK not in text:
+        if "</manifest>" not in text:
+            fail(f"no </manifest> in {manifest}")
+        text = text.replace("</manifest>", f"{BOOT_PERM}\n</manifest>", 1)
+        changed = True
+    if changed:
+        manifest.write_text(text, encoding="utf-8")
+        return "manifest patched"
+    return "manifest already patched"
+
+
+def patch_gradle(gradle: Path) -> str:
+    """Add fileTree(libs) to the dependencies block (marker-guarded).
+
+    Injects before the block's closing `}` — NOT before flet's
+    `// flet: end of dependencies` comment: that comment carries the Jinja
+    `{% endif %}` of the android_gradle_dependencies conditional, so
+    anything before it renders only when the user configures gradle deps."""
+    text = gradle.read_text(encoding="utf-8")
+    if GRADLE_MARK in text:
+        return "gradle already patched"
+    marker = "// flet: end of dependencies {% endif %}"
+    inject = (f"    {GRADLE_MARK}\n"
+              "    implementation(fileTree(mapOf(\"dir\" to \"libs\", \"include\" to listOf(\"*.jar\"))))")
+    if marker in text:
+        text = text.replace(marker, marker + "\n" + inject, 1)
+    else:
+        m = re.search(r"dependencies\s*\{", text)
+        if not m:
+            text += f"\ndependencies {{\n{inject}\n}}\n"
+        else:
+            # append inside the (plain) dependencies block: before its last }
+            at = text.rindex("}")
+            text = text[:at] + inject + "\n" + text[at:]
+    gradle.write_text(text, encoding="utf-8")
+    return "gradle patched (libs fileTree)"
 
 
 def main() -> None:
@@ -116,18 +179,20 @@ def main() -> None:
     ns = read_namespace(gradle)
     java_dst = android_dir / "app" / "src" / "main" / "java"
     res_dst = android_dir / "app" / "src" / "main" / "res"
+    libs_dst = android_dir / "app" / "libs"
 
-    # Java sources ship under java/dev/takvps/takvps/ (their literal `package`
-    # dir). Copied as-is: Java package names are absolute, so they're valid
-    # under any app namespace; the ns read above stays informational.
     java_files = copy_tree(SRC / "java", java_dst)
     res_files = copy_tree(SRC / "res", res_dst)
-    status = patch_manifest(manifest)
+    lib_files = copy_tree(SRC / "libs", libs_dst) if (SRC / "libs").is_dir() else []
+    m_status = patch_manifest(manifest)
+    g_status = patch_gradle(gradle)
 
     print(f"patch_android_widget: namespace={ns}")
     print(f"patch_android_widget: {len(java_files)} java files → {java_dst}")
     print(f"patch_android_widget: {len(res_files)} res files → {res_dst}")
-    print(f"patch_android_widget: {status}")
+    print(f"patch_android_widget: {len(lib_files)} lib jars → {libs_dst}")
+    print(f"patch_android_widget: {m_status}")
+    print(f"patch_android_widget: {g_status}")
 
 
 if __name__ == "__main__":

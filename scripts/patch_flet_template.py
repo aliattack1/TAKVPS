@@ -43,38 +43,26 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "native" / "android-widget"
 
-# Paths inside the template zip. The Android dir prefix is the same for every
-# platform the template carries; we only patch the Android part.
+# Shared manifest block + widget list with the rendered-tree patcher —
+# one definition, two consumers, so they can never drift.
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("patch_android_widget",
+                                     str(Path(__file__).resolve().parent / "patch_android_widget.py"))
+_paw = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_paw)
+
+MANIFEST_BLOCK = _paw.MANIFEST_BLOCK
+BOOT_PERM = _paw.BOOT_PERM
+WIDGETS = _paw.WIDGETS
+
+# Paths inside the template zip. The literal {{cookiecutter.out_dir}} is the
+# actual directory name in the zip (cookiecutter renders it on extraction).
 TPL_PREFIX = "build/{{cookiecutter.out_dir}}/android/app/src/main"
+GRADLE_IN_ZIP = "build/{{cookiecutter.out_dir}}/android/app/build.gradle.kts"
 MANIFEST_IN_ZIP = f"{TPL_PREFIX}/AndroidManifest.xml"
 JAVA_DIR_IN_ZIP = f"{TPL_PREFIX}/java"
 RES_DIR_IN_ZIP = f"{TPL_PREFIX}/res"
-
-RECEIVER_BLOCK = """\
-        <!-- takvps-widget:begin (managed by scripts/patch_flet_template.py) -->
-        <receiver
-            android:name="dev.takvps.takvps.WidgetProvider"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info" />
-        </receiver>
-        <activity
-            android:name="dev.takvps.takvps.WidgetConfigActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.Dialog.Alert">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
-        <!-- takvps-widget:end -->"""
-
-MARK_BEGIN = "<!-- takvps-widget:begin"
-MARK_END = "takvps-widget:end -->"
-
+LIBS_DIR_IN_ZIP = "build/{{cookiecutter.out_dir}}/android/app/libs"
 
 def fail(msg: str) -> None:
     print(f"patch_flet_template: ERROR: {msg}", file=sys.stderr)
@@ -115,6 +103,7 @@ def _rel_files_under(src: Path) -> dict[str, Path]:
 def patch_zip(zip_path: Path) -> None:
     java_files = _rel_files_under(SRC / "java")
     res_files = _rel_files_under(SRC / "res")
+    lib_files = _rel_files_under(SRC / "libs")
     if not java_files or not res_files:
         fail(f"missing sources under {SRC}")
 
@@ -122,37 +111,28 @@ def patch_zip(zip_path: Path) -> None:
         names = set(zf.namelist())
         if MANIFEST_IN_ZIP not in names:
             fail(f"{MANIFEST_IN_ZIP} not in template zip")
+        if GRADLE_IN_ZIP not in names:
+            fail(f"{GRADLE_IN_ZIP} not in template zip")
         manifest = zf.read(MANIFEST_IN_ZIP).decode("utf-8")
-        already = MARK_BEGIN in manifest
-        # Read all entries once; we rewrite the whole zip.
+        gradle = zf.read(GRADLE_IN_ZIP).decode("utf-8")
         entries = {n: zf.read(n) for n in zf.namelist()}
 
-    if already:
-        print("patch_flet_template: template already patched — refreshing sources")
-        # Fall through: re-add files (overwrites stale copies), skip manifest.
-
-    if MARK_BEGIN not in manifest:
-        if "</application>" not in manifest:
-            fail("no </application> in template manifest")
-        patched = manifest.replace(
-            "</application>", f"{RECEIVER_BLOCK}\n    </application>", 1)
-        if patched == manifest:
-            fail("manifest splice failed")
-        entries[MANIFEST_IN_ZIP] = patched.encode("utf-8")
-        status = "manifest patched"
-    else:
-        status = "manifest already patched"
+    m_status = _paw_status(manifest, entries, MANIFEST_IN_ZIP)
+    g_status = _paw_gradle_status(gradle, entries, GRADLE_IN_ZIP)
 
     added = 0
-    for rel, src in {**java_files, **res_files}.items():
-        prefix = JAVA_DIR_IN_ZIP if rel in java_files else RES_DIR_IN_ZIP
+    for rel, src in {**java_files, **res_files, **lib_files}.items():
+        if rel in java_files:
+            prefix = JAVA_DIR_IN_ZIP
+        elif rel in res_files:
+            prefix = RES_DIR_IN_ZIP
+        else:
+            prefix = LIBS_DIR_IN_ZIP
         zpath = f"{prefix}/{rel}"
         if entries.get(zpath) != src.read_bytes():
             entries[zpath] = src.read_bytes()
             added += 1
-    status += f", {added} file(s) updated"
 
-    # Rewrite the zip atomically (temp + replace), preserving entry order.
     with tempfile.NamedTemporaryFile(dir=zip_path.parent, delete=False,
                                      suffix=".tmp") as tf:
         tmp_path = Path(tf.name)
@@ -163,9 +143,55 @@ def patch_zip(zip_path: Path) -> None:
     os.replace(tmp_path, zip_path)
 
     print(f"patch_flet_template: {zip_path}")
-    print(f"patch_flet_template: {status}")
-    print(f"patch_flet_template: {len(java_files)} java + {len(res_files)} res "
-          f"files embedded — every `flet build` render now carries the widget")
+    print(f"patch_flet_template: {m_status}, {g_status}, {added} file(s) updated")
+    print(f"patch_flet_template: {len(java_files)} java + {len(res_files)} res + "
+          f"{len(lib_files)} lib jar(s) embedded — every render carries the widgets")
+
+
+def _paw_status(manifest: str, entries: dict, mkey: str) -> str:
+    """Manifest splice via the shared block; returns the status line."""
+    changed = False
+    if _paw.MARK_BEGIN not in manifest:
+        if "</application>" not in manifest:
+            fail("no </application> in template manifest")
+        manifest = manifest.replace("</application>",
+                                    f"{_paw.MANIFEST_BLOCK}\n    </application>", 1)
+        changed = True
+    if _paw.BOOT_PERM_MARK not in manifest:
+        if "</manifest>" not in manifest:
+            fail("no </manifest> in template manifest")
+        manifest = manifest.replace("</manifest>",
+                                    f"{_paw.BOOT_PERM}\n</manifest>", 1)
+        changed = True
+    if changed:
+        entries[mkey] = manifest.encode("utf-8")
+        return "manifest patched"
+    return "manifest already patched"
+
+
+def _paw_gradle_status(gradle: str, entries: dict, gkey: str) -> str:
+    """Gradle libs fileTree via the shared marker; returns the status line.
+
+    Injects AFTER flet's `// flet: end of dependencies {% endif %}` line —
+    anything before it is inside the android_gradle_dependencies Jinja
+    conditional and vanishes when no gradle deps are configured."""
+    if _paw.GRADLE_MARK in gradle:
+        return "gradle already patched"
+    marker = "// flet: end of dependencies {% endif %}"
+    inject = ("    " + _paw.GRADLE_MARK + "\n"
+              "    implementation(fileTree(mapOf(\"dir\" to \"libs\", \"include\" to listOf(\"*.jar\"))))")
+    if marker in gradle:
+        gradle = gradle.replace(marker, marker + "\n" + inject, 1)
+    else:
+        import re as _re
+        m = _re.search(r"dependencies\s*\{", gradle)
+        if not m:
+            gradle += f"\ndependencies {{\n{inject}\n}}\n"
+        else:
+            at = gradle.rindex("}")
+            gradle = gradle[:at] + inject + "\n" + gradle[at:]
+    entries[gkey] = gradle.encode("utf-8")
+    return "gradle patched"
 
 
 if __name__ == "__main__":

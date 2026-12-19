@@ -53,7 +53,7 @@ def snippets_page(ctx: AppContext) -> ft.Control:
     def snippet_tile(s: S.Snippet) -> ft.Control:
         def delete(_):
             confirm(page, _t("Delete command?"), f"“{s.name}” " + _t("will be removed."),
-                    lambda: (ctx.snippets.delete_snippet(s.id), ctx.refresh_ui()),
+                    lambda: (ctx.snippets.delete_snippet(s.id), ctx._export_for_widgets(), ctx.refresh_ui()),
                     yes_label=_t("Delete"))
 
         def dup(_):
@@ -332,6 +332,7 @@ def open_snippet_editor(ctx: AppContext, existing: Optional[S.Snippet], prefill:
             toast(page, err, error=True)
             return
         ctx.snippets.save_snippet(s)
+        ctx._export_for_widgets()
         page.pop_dialog()
         ctx.refresh_ui()
 

@@ -1,16 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_title">TAKVPS</string>
-    <string name="widget_host"></string>
-    <string name="widget_out_of">/ 100</string>
-    <string name="widget_waiting">Waiting for first check…</string>
-    <string name="widget_refreshing">Refreshing…</string>
-    <string name="widget_error">Error: %1$s — tap to retry</string>
     <string name="widget_settings_desc">Widget settings</string>
-    <string name="widget_description">VPS health score on your home screen</string>
+
+    <!-- widget picker labels + descriptions -->
+    <string name="widget_label_metrics">Server metrics</string>
+    <string name="widget_desc_widget_metrics">CPU, RAM, swap and disk live on your home screen</string>
+    <string name="widget_label_metrics_bar">Metrics bar</string>
+    <string name="widget_desc_widget_metrics_bar">One-line CPU/RAM/swap/disk percentages</string>
+    <string name="widget_label_docker">Docker</string>
+    <string name="widget_desc_widget_docker">Running containers and their states</string>
+    <string name="widget_label_commands">Commands</string>
+    <string name="widget_desc_widget_commands">One-tap buttons for your saved commands</string>
+    <string name="widget_label_games">Game servers</string>
+    <string name="widget_desc_widget_games">Live status of your hosted game servers</string>
+    <string name="widget_label_firewall">Firewall</string>
+    <string name="widget_desc_widget_firewall">Firewall backend and active state</string>
+    <string name="widget_label_status">Server status</string>
+    <string name="widget_desc_widget_status">Tiny up/down + uptime + load tile</string>
+
+    <!-- metric labels -->
+    <string name="widget_cpu">CPU</string>
+    <string name="widget_ram">RAM</string>
+    <string name="widget_swap">SWAP</string>
+    <string name="widget_disk">DISK</string>
+
+    <!-- states -->
+    <string name="widget_refreshing">Refreshing…</string>
+    <string name="widget_ssh_fail">Connection failed — tap to retry</string>
+    <string name="widget_pick_server">Pick a server in settings</string>
+    <string name="widget_running">running</string>
+    <string name="widget_no_containers">No containers</string>
+    <string name="widget_no_commands">No commands — add them in the app first</string>
+    <string name="widget_no_games">No game servers installed</string>
+    <string name="widget_tap_command">Tap a command to run it</string>
+    <string name="widget_up">Online</string>
+    <string name="widget_down">Offline</string>
+    <string name="widget_fw_active">active</string>
+    <string name="widget_fw_inactive">inactive</string>
+    <string name="widget_fw_none">No firewall found</string>
+
+    <!-- config activity -->
     <string name="widget_config_title">TAKVPS widget</string>
-    <string name="widget_config_hint">Paste the widget URL from the app: Connect to your server → Tools → Home-screen widget → Copy URL.</string>
-    <string name="widget_config_hint_url">http://server/takvps-widget/&lt;token&gt;/widget.json</string>
+    <string name="widget_config_hint">Everything runs over SSH straight from your phone — nothing is installed on the server.</string>
+    <string name="widget_config_pick_server">Server</string>
+    <string name="widget_config_no_servers">No servers yet — add one in the app first, then add the widget.</string>
+    <string name="widget_config_pick_commands">Commands to show</string>
+    <string name="widget_config_pick_games">Games to show</string>
+    <string name="widget_config_no_commands">No saved commands — create some on the Commands page first.</string>
+    <string name="widget_config_no_games">No game servers installed — install one from the Games page first.</string>
+    <string name="widget_config_interval">Refresh interval</string>
+    <string name="widget_config_manual">Manual</string>
     <string name="widget_config_save">Save</string>
-    <string name="widget_config_invalid">URL must start with http:// or https://</string>
+    <string name="widget_config_need_server">Pick a server first</string>
 </resources>
