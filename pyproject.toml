@@ -42,13 +42,17 @@ target_sdk_version = 34
 #   ClassNotFoundException: com.jcraft.jsch.jce.Random
 # while the app itself (asyncssh, pure Python, unminified) connected fine.
 #
-# -keep (not -keepnames) also prevents REMOVAL; allowshrinking/allowobfuscation
-# keep the APK small since these classes are still dead-code-eliminable
-# inside their own bodies. dev.takvps.takvps is kept whole because the
-# widget receivers are instantiated by the Android platform (manifest), and
-# their helper classes are reached only reflectively from RemoteViews.
+# -keep with NO modifiers, deliberately:
+#   - allowshrinking would permit R8 to REMOVE the classes again (v2.2
+#     shipped exactly that mistake: `-keep,allowshrinking` is equivalent to
+#     `-keepnames` for removal purposes, and the dex came out byte-identical
+#     to the broken build — 64 of 328 jsch classes, zero jce/ or eddsa).
+#   - allowobfuscation would rename the classes, and JSch's config table
+#     looks them up with Class.forName("com.jcraft.jsch.jce.Random") by
+#     EXACT name — a renamed class fails the same way a removed one does.
+# Plain -keep is the only form that guarantees both name and survival.
 proguard_rules = [
-  "-keep,allowshrinking,allowobfuscation class com.jcraft.jsch.** { *; }",
-  "-keep,allowshrinking,allowobfuscation class net.i2p.crypto.eddsa.** { *; }",
-  "-keep,allowshrinking,allowobfuscation class dev.takvps.takvps.** { *; }",
+  "-keep class com.jcraft.jsch.** { *; }",
+  "-keep class net.i2p.crypto.eddsa.** { *; }",
+  "-keep class dev.takvps.takvps.** { *; }",
 ]

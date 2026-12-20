@@ -177,9 +177,19 @@ def test_pyproject_has_widget_proguard_rules():
     android = doc.get("tool", {}).get("flet", {}).get("android", {})
     rules = android.get("proguard_rules")
     assert isinstance(rules, list) and rules, "proguard_rules missing from [tool.flet.android]"
-    joined = "\n".join(rules)
-    # -keep (NOT -keepnames): names alone still let R8 remove the classes.
-    for pkg in ("com.jcraft.jsch.**", "net.i2p.crypto.eddsa.**", "dev.takvps.takvps.**"):
-        assert pkg in joined, f"no keep rule for {pkg}"
-        line = next(r for r in rules if pkg in r)
-        assert line.startswith("-keep"), f"{pkg} rule must be -keep, got: {line}"
+    # EXACT rules, not just "mentions the package": v2.2 shipped
+    # `-keep,allowshrinking,allowobfuscation` which is WORSE than useless —
+    # allowshrinking lets R8 remove the classes anyway (same as keepnames)
+    # and allowobfuscation would rename them so JSch's
+    # Class.forName("com.jcraft.jsch.jce.Random") lookup fails identically.
+    # The CI dex from that build was byte-identical to the broken one.
+    expected = {
+        "-keep class com.jcraft.jsch.** { *; }",
+        "-keep class net.i2p.crypto.eddsa.** { *; }",
+        "-keep class dev.takvps.takvps.** { *; }",
+    }
+    for rule in rules:
+        assert "allowshrinking" not in rule and "allowobfuscation" not in rule, \
+            f"plain -keep required (no modifiers): {rule}"
+    assert expected.issubset(set(rules)), \
+        f"missing rules: {expected - set(rules)}; got {rules}"
