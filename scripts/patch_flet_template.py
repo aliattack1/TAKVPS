@@ -134,12 +134,21 @@ def patch_zip(zip_path: Path) -> None:
             entries[zpath] = src.read_bytes()
             added += 1
 
+    # Deterministic entries: zipfile.writestr(name, data) stamps each local
+    # header with the CURRENT second, so two identical-content rewrites can
+    # differ byte-wise when they straddle a second boundary — the idempotency
+    # test caught exactly that on a slow CI runner. A fixed epoch makes the
+    # zip byte-stable for identical inputs.
+    fixed_time = (1980, 1, 1, 0, 0, 0)
+
     with tempfile.NamedTemporaryFile(dir=zip_path.parent, delete=False,
                                      suffix=".tmp") as tf:
         tmp_path = Path(tf.name)
     with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, data in entries.items():
-            zf.writestr(name, data)
+            info = zipfile.ZipInfo(name, date_time=fixed_time)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, data)
     os.chmod(zip_path, 0o644)
     os.replace(tmp_path, zip_path)
 
