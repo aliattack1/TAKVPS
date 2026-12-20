@@ -63,11 +63,17 @@ all built automatically by GitHub Actions.
 - **Outbound alert channels** — Telegram, Discord, ntfy, Pushover, webhook.
 - **Off-server backup destinations** — S3, Backblaze B2, SFTP, rclone.
 - **Status page** — generate + deploy a responsive HTML status page.
-- **Android home-screen widget** — the server's health score (0-100) on your
-  home screen. The app deploys a tiny cron probe to the VPS that publishes the
-  score as JSON behind an unguessable token URL; the native widget (bundled in
-  the APK, no extra app needed) polls it every 30 min + on tap. Same score
-  formula as the in-app Health page.
+- **Android home-screen widgets (19 kinds)** — every tool category at a
+  glance, fully client-side (SSH straight from the phone, nothing installed
+  on the server): metrics in 4 sizes (bars, one-line, donut rings, and a
+  4×3 with a live CPU/RAM sparkline), Docker (2 sizes), one-tap commands,
+  game servers, firewall, status pill, fleet health (all servers on one
+  tile), health score, package updates, certificate expiry, top processes
+  (tap twice to kill), network + optional ping, failed systemd units (tap
+  twice to restart), a live log-file tail, and a server clock with NTP
+  state. Each widget is personally themeable (4 themes, 6 accents,
+  compact mode) with its own refresh interval (down to 15 s) and shows
+  "updated Ns ago" so a stalled tile is visibly stale.
 - Fleet runner — run a command across all saved servers in parallel.
 - Tamper-evident activity log (SHA-256 hash chain).
 

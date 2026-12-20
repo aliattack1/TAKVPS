@@ -46,8 +46,11 @@ public class CommandsWidget extends BaseWidget {
     void render(Context ctx, AppWidgetManager mgr, int id, String lastResult) {
         Server s = serverOf(ctx, id);
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_commands);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.cmd_host,
                 s == null ? ctx.getString(R.string.widget_title) : s.label());
+        v.setTextColor(R.id.cmd_host, p.text());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, CommandsWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

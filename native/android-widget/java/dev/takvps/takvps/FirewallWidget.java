@@ -86,8 +86,11 @@ public class FirewallWidget extends BaseWidget {
 
     private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_firewall);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.fw_host,
                 s == null ? ctx.getString(R.string.widget_label_firewall) : s.label());
+        v.setTextColor(R.id.fw_host, p.text());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, FirewallWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

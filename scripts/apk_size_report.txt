@@ -1,0 +1,33 @@
+=== Signed APK artifact size over time (android-apk.yml) ===
+run #  11  2026-11-26  236d33d     167.9 MB  takvps-release-apk
+run #  12  2026-11-30  b46dc7d     167.9 MB  takvps-release-apk
+run #  13  2026-11-30  3630f7a     167.9 MB  takvps-release-apk
+run #  14  2026-11-30  84abfcc     168.0 MB  takvps-release-apk
+run #  15  2026-11-30  20a603a     212.3 MB  takvps-release-apk
+run #  16  2026-11-30  406d3d3     212.4 MB  takvps-release-apk
+run #  17  2026-11-30  5d52a2f     215.5 MB  takvps-release-apk
+run #  18  2026-11-30  cd11e73     215.5 MB  takvps-release-apk
+run #  19  2026-11-30  f433a8a     215.5 MB  takvps-release-apk
+run #  20  2026-12-01  b832956     215.6 MB  takvps-release-apk
+run #  21  2026-12-01  30f1428     215.6 MB  takvps-release-apk
+run #  23  2026-12-02  61774be     215.9 MB  takvps-release-apk
+run #  24  2026-12-02  304278e     215.9 MB  takvps-release-apk
+run #  25  2026-12-02  a000eb8     216.4 MB  takvps-release-apk
+run #  26  2026-12-02  027b80c     216.4 MB  takvps-release-apk
+run #  27  2026-12-02  7cec800     216.4 MB  takvps-release-apk
+run #  28  2026-12-02  a526bc4     216.5 MB  takvps-release-apk
+run #  29  2026-12-02  6c7f8d8     170.3 MB  takvps-release-apk
+run #  30  2026-12-02  fbb5037     170.3 MB  takvps-release-apk
+run #  31  2026-12-03  ba64194     170.3 MB  takvps-release-apk
+run #  33  2026-12-03  7916568     170.3 MB  takvps-release-apk
+run #  34  2026-12-03  bb4c1a0     170.4 MB  takvps-release-apk
+run #  44  2026-12-03  30f25a3     170.4 MB  takvps-release-apk
+run #  46  2026-12-19  33b2fc3     170.5 MB  takvps-release-apk
+run #  47  2026-12-19  431af4c     170.5 MB  takvps-release-apk
+run #  49  2026-12-19  0c740f3     170.6 MB  takvps-release-apk
+run #  50  2026-12-19  b667016     171.9 MB  takvps-release-apk
+run #  51  2026-12-20  c9c4a16     171.9 MB  takvps-release-apk
+run #  53  2026-12-20  8264017     171.9 MB  takvps-release-apk
+run #  55  2026-12-20  3a7dc1c     172.2 MB  takvps-release-apk
+
+(no current APK found in /tmp/v223-apk — skipping breakdown)

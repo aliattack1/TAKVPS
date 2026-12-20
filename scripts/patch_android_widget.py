@@ -30,16 +30,28 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "native" / "android-widget"
 
-# (class, label string) for the 7 widgets. The @xml/... info resource is
+# (class, label string) for all widget kinds. The @xml/... info resource is
 # derived from the class name below (MetricsWidget → widget_metrics_info).
 WIDGETS = [
     ("MetricsWidget", "@string/widget_label_metrics"),
     ("MetricsBarWidget", "@string/widget_label_metrics_bar"),
+    ("MetricsRingWidget", "@string/widget_label_metrics_ring"),
+    ("MetricsWideWidget", "@string/widget_label_metrics_wide"),
     ("DockerWidget", "@string/widget_label_docker"),
+    ("DockerWideWidget", "@string/widget_label_docker_wide"),
     ("CommandsWidget", "@string/widget_label_commands"),
     ("GamesWidget", "@string/widget_label_games"),
     ("FirewallWidget", "@string/widget_label_firewall"),
     ("StatusWidget", "@string/widget_label_status"),
+    ("FleetWidget", "@string/widget_label_fleet"),
+    ("HealthWidget", "@string/widget_label_health"),
+    ("UpdatesWidget", "@string/widget_label_updates"),
+    ("CertsWidget", "@string/widget_label_certs"),
+    ("ProcessesWidget", "@string/widget_label_processes"),
+    ("NetWidget", "@string/widget_label_net"),
+    ("ServicesWidget", "@string/widget_label_services"),
+    ("LogWatchWidget", "@string/widget_label_logwatch"),
+    ("ServerClockWidget", "@string/widget_label_clock"),
 ]
 
 

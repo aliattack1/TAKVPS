@@ -24,7 +24,7 @@ public class MetricsWidget extends BaseWidget {
     @Override
     void bindBusy(Context ctx, AppWidgetManager mgr, int id) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics);
-        header(ctx, v, null, ctx.getString(R.string.widget_refreshing));
+        header(ctx, id, v, null, ctx.getString(R.string.widget_refreshing));
         wireRoot(ctx, v, id);
         mgr.updateAppWidget(id, v);
     }
@@ -38,11 +38,11 @@ public class MetricsWidget extends BaseWidget {
                 RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics);
                 wireRoot(ctx, v, id);
                 if (s == null) {
-                    header(ctx, v, null, ctx.getString(R.string.widget_pick_server));
+                    header(ctx, id, v, null, ctx.getString(R.string.widget_pick_server));
                     mgr.updateAppWidget(id, v);
                     return;
                 }
-                header(ctx, v, s, null);
+                header(ctx, id, v, s, null);
                 String[] err = new String[1];
                 Metrics m = Metrics.fetch(s, err);
                 if (m == null) {
@@ -51,16 +51,18 @@ public class MetricsWidget extends BaseWidget {
                     bindErr(v, R.id.metric_swap_value, R.id.metric_swap_bar);
                     bindErr(v, R.id.metric_disk_value, R.id.metric_disk_bar);
                     v.setTextViewText(R.id.metric_sub,
-                            s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
-                    v.setTextColor(R.id.metric_sub, Ui.COLOR_CRIT);
+                            s.credentialHint(ctx) + Ui.firstLine(err[0]));
+                    v.setTextColor(R.id.metric_sub, Palette.of(ctx, id).crit());
                 } else {
                     bindMetric(v, R.id.metric_cpu_value, R.id.metric_cpu_bar, m.cpu);
                     bindMetric(v, R.id.metric_ram_value, R.id.metric_ram_bar, m.ram);
                     bindMetric(v, R.id.metric_swap_value, R.id.metric_swap_bar, m.swap);
                     bindMetric(v, R.id.metric_disk_value, R.id.metric_disk_bar, m.disk);
-                    String sub = "load " + m.fmtLoad() + "  ·  up " + fmtUp(m.uptimeH);
+                    Ui.stamp(ctx, id);
+                    String sub = "load " + m.fmtLoad() + "  ·  up " + fmtUp(m.uptimeH)
+                            + "  ·  " + Ui.ago(ctx, System.currentTimeMillis());
                     v.setTextViewText(R.id.metric_sub, sub);
-                    v.setTextColor(R.id.metric_sub, Ui.COLOR_MUTED);
+                    v.setTextColor(R.id.metric_sub, Palette.of(ctx, id).muted());
                 }
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
@@ -80,12 +82,15 @@ public class MetricsWidget extends BaseWidget {
         v.setProgressBar(barId, 100, Ui.barLevel(pct), false);
     }
 
-    private void header(Context ctx, RemoteViews v, Server s, String override) {
+    private void header(Context ctx, int id, RemoteViews v, Server s, String override) {
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         if (override != null) {
             v.setTextViewText(R.id.metric_host, override);
         } else if (s != null) {
             v.setTextViewText(R.id.metric_host, s.label());
         }
+        v.setTextColor(R.id.metric_host, p.text());
     }
 
     private void wireRoot(Context ctx, RemoteViews v, int id) {

@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -23,13 +24,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The ONLY setup screen: pick one of the servers already added in the app
- * (no URL, no typing, no server-side deploy), choose a refresh interval,
- * and for the Commands / Games widgets tick which items to show.
+ * The setup screen for all 19 widget kinds: pick a server, refresh
+ * interval, THEME + ACCENT (personalization, v3), and the per-type extras
+ * (commands/games items, log path + line count, ping target, kill toggle,
+ * compact text).
  *
  * Programmatic UI (no extra layout resources), dark brand styling.
- * The widget kind is known from the launching intent's extra — the system
- * launcher sets it from the <receiver android:label> the user long-pressed.
+ * The widget kind comes from the AppWidgetInfo's provider class name.
  */
 public class WidgetConfigActivity extends Activity {
     public static final String EXTRA_VARIANT = "takvps_variant";
@@ -39,8 +40,13 @@ public class WidgetConfigActivity extends Activity {
     private String pickedServer = null;
     private final List<String> pickedItems = new ArrayList<>();
     private int pickedInterval = 60;
+    private int pickedTheme = 0;
+    private int pickedAccent = 0;
+    private boolean pickedCompact = false;
     private TextView pickServerLabel;
     private LinearLayout itemsBox;
+    private EditText logPathInput, logLinesInput, pingInput;
+    private CheckBox killBox, compactBox;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,9 +59,6 @@ public class WidgetConfigActivity extends Activity {
             return;
         }
         String cn = "";
-        // Which receiver launched us? The launcher starts the activity named
-        // in the widget's android:configure (this one) for any of the 7
-        // widget kinds — the kind is in the AppWidgetInfo's provider.
         try {
             android.content.ComponentName provider = AppWidgetManager.getInstance(this)
                     .getAppWidgetInfo(appWidgetId).provider;
@@ -65,20 +68,8 @@ public class WidgetConfigActivity extends Activity {
         }
         if (getIntent().hasExtra(EXTRA_VARIANT)) {
             variant = getIntent().getStringExtra(EXTRA_VARIANT);
-        } else if (cn.endsWith("MetricsBarWidget")) {
-            variant = "metrics_bar";
-        } else if (cn.endsWith("DockerWidget")) {
-            variant = "docker";
-        } else if (cn.endsWith("CommandsWidget")) {
-            variant = "commands";
-        } else if (cn.endsWith("GamesWidget")) {
-            variant = "games";
-        } else if (cn.endsWith("FirewallWidget")) {
-            variant = "firewall";
-        } else if (cn.endsWith("StatusWidget")) {
-            variant = "status";
         } else {
-            variant = "metrics";
+            variant = variantOf(cn);
         }
 
         ScrollView scroll = new ScrollView(this);
@@ -95,6 +86,14 @@ public class WidgetConfigActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         title.setTextColor(0xFFE5E7EB);
         root.addView(title);
+
+        TextView kind = new TextView(this);
+        kind.setText(variantTitle(variant));
+        kind.setTextSize(13);
+        kind.setGravity(Gravity.CENTER);
+        kind.setPadding(0, dp(2), 0, 0);
+        kind.setTextColor(0xFF6EF535);
+        root.addView(kind);
 
         TextView hint = new TextView(this);
         hint.setText(R.string.widget_config_hint);
@@ -120,36 +119,42 @@ public class WidgetConfigActivity extends Activity {
             root.addView(pickServerLabel);
 
             String savedServer = WidgetConfig.loadServer(this, appWidgetId);
-            RadioGroup rg = new RadioGroup(this);
-            rg.setPadding(0, dp(4), 0, dp(8));
-            for (final Server s : servers) {
-                RadioButton rb = new RadioButton(this);
-                rb.setText(s.label() + "  ·  " + s.username + "@" + s.host
-                        + (s.hasSecret ? "" : "  ⚠"));
-                rb.setTextSize(14);
-                rb.setTextColor(0xFFE5E7EB);
-                rb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
-                if (savedServer != null && savedServer.equals(s.id)) {
-                    rb.setChecked(true);
-                    pickedServer = s.id;
-                }
-                rb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(CompoundButton b, boolean on) {
-                        if (on) {
-                            pickedServer = s.id;
-                        }
+            if ("fleet".equals(variant)) {
+                // fleet polls every server — server choice is not needed,
+                // but keep the label informative instead of a radio group.
+                TextView note = new TextView(this);
+                note.setText(R.string.widget_config_fleet_note);
+                note.setTextSize(13);
+                note.setPadding(0, dp(4), 0, dp(8));
+                note.setTextColor(0xFF9CA3AF);
+                root.addView(note);
+                pickedServer = servers.length > 0 ? servers[0].id : null;
+            } else {
+                RadioGroup rg = new RadioGroup(this);
+                rg.setPadding(0, dp(4), 0, dp(8));
+                for (final Server s : servers) {
+                    RadioButton rb = new RadioButton(this);
+                    rb.setText(s.label() + "  ·  " + s.username + "@" + s.host
+                            + (s.hasSecret ? "" : "  ⚠"));
+                    rb.setTextSize(14);
+                    rb.setTextColor(0xFFE5E7EB);
+                    rb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+                    if (savedServer != null && savedServer.equals(s.id)) {
+                        rb.setChecked(true);
+                        pickedServer = s.id;
                     }
-                });
-                rg.addView(rb);
-            }
-            rg.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-                @Override
-                public void onCheckedChanged(RadioGroup group, int checkedId) {
-                    // pickedServer set per-button above
+                    rb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b, boolean on) {
+                            if (on) {
+                                pickedServer = s.id;
+                            }
+                        }
+                    });
+                    rg.addView(rb);
                 }
-            });
-            root.addView(rg);
+                root.addView(rg);
+            }
         }
 
         // ---- items (commands / games only) ----
@@ -187,6 +192,144 @@ public class WidgetConfigActivity extends Activity {
             root.addView(itemsBox);
         }
 
+        // ---- theme + accent (personalization, every widget) ----
+        TextView themeHint = new TextView(this);
+        themeHint.setText(R.string.widget_config_theme_hint);
+        themeHint.setTextSize(11);
+        themeHint.setPadding(0, dp(10), 0, dp(4));
+        themeHint.setTextColor(0xFF9CA3AF);
+        root.addView(themeHint);
+
+        TextView themeLbl = new TextView(this);
+        themeLbl.setText(R.string.widget_config_theme);
+        themeLbl.setTextSize(14);
+        themeLbl.setTextColor(0xFF6EF535);
+        root.addView(themeLbl);
+
+        pickedTheme = WidgetPrefs.loadTheme(this, appWidgetId);
+        int[] themeNames = {R.string.widget_config_theme_dark,
+                R.string.widget_config_theme_light, R.string.widget_config_theme_amoled,
+                R.string.widget_config_theme_midnight};
+        LinearLayout themes = new LinearLayout(this);
+        themes.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < themeNames.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText(themeNames[i]);
+            b.setTextSize(12);
+            b.setTextColor(i == pickedTheme ? 0xFF111827 : 0xFFE5E7EB);
+            b.getBackground().mutate().setTint(i == pickedTheme ? 0xFF6EF535 : 0xFF374151);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pickedTheme = idx;
+                    restyleRow(themes, idx);
+                }
+            });
+            b.setTag(i);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            bp.setMargins(dp(2), 0, dp(2), 0);
+            themes.addView(b, bp);
+        }
+        root.addView(themes);
+
+        TextView accentLbl = new TextView(this);
+        accentLbl.setText(R.string.widget_config_accent);
+        accentLbl.setTextSize(14);
+        accentLbl.setPadding(0, dp(10), 0, dp(4));
+        accentLbl.setTextColor(0xFF6EF535);
+        root.addView(accentLbl);
+
+        pickedAccent = WidgetPrefs.loadAccent(this, appWidgetId);
+        LinearLayout accents = new LinearLayout(this);
+        accents.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < Palette.ACCENTS.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText("●");
+            b.setTextColor(Palette.ACCENTS[i][0]);
+            b.setTextSize(18);
+            b.getBackground().mutate().setTint(i == pickedAccent
+                    ? Palette.ACCENTS[i][1] : 0xFF374151);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pickedAccent = idx;
+                    for (int j = 0; j < accents.getChildCount(); j++) {
+                        Button o = (Button) accents.getChildAt(j);
+                        o.getBackground().mutate().setTint(
+                                ((Integer) o.getTag()) == idx
+                                        ? Palette.ACCENTS[idx][1] : 0xFF374151);
+                    }
+                }
+            });
+            b.setTag(i);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            bp.setMargins(dp(2), 0, dp(2), 0);
+            accents.addView(b, bp);
+        }
+        root.addView(accents);
+
+        // ---- compact text (all widgets) ----
+        compactBox = new CheckBox(this);
+        compactBox.setText(R.string.widget_config_compact);
+        compactBox.setTextSize(13);
+        compactBox.setTextColor(0xFFE5E7EB);
+        compactBox.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+        compactBox.setChecked(WidgetPrefs.loadCompact(this, appWidgetId));
+        pickedCompact = compactBox.isChecked();
+        compactBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                pickedCompact = on;
+            }
+        });
+        root.addView(compactBox);
+
+        // ---- per-type extras ----
+        if ("logwatch".equals(variant)) {
+            root.addView(sectionLabel(R.string.widget_config_logpath));
+            logPathInput = new EditText(this);
+            logPathInput.setText(WidgetPrefs.loadExtra(this, appWidgetId, "logpath",
+                    "/var/log/syslog"));
+            logPathInput.setTextSize(13);
+            logPathInput.setTextColor(0xFFE5E7EB);
+            root.addView(logPathInput);
+            root.addView(sectionLabel(R.string.widget_config_loglines));
+            logLinesInput = new EditText(this);
+            logLinesInput.setText(WidgetPrefs.loadExtra(this, appWidgetId, "loglines", "8"));
+            logLinesInput.setTextSize(13);
+            logLinesInput.setTextColor(0xFFE5E7EB);
+            logLinesInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            root.addView(logLinesInput);
+        }
+        if ("net".equals(variant)) {
+            root.addView(sectionLabel(R.string.widget_config_ping));
+            pingInput = new EditText(this);
+            String saved = WidgetPrefs.loadExtra(this, appWidgetId, "ping", "");
+            pingInput.setText(saved);
+            pingInput.setHint("1.1.1.1");
+            pingInput.setTextSize(13);
+            pingInput.setTextColor(0xFFE5E7EB);
+            root.addView(pingInput);
+        }
+        if ("processes".equals(variant)) {
+            killBox = new CheckBox(this);
+            killBox.setText(R.string.widget_config_kill);
+            killBox.setTextSize(13);
+            killBox.setTextColor(0xFFE5E7EB);
+            killBox.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+            killBox.setChecked(WidgetPrefs.loadExtraBool(this, appWidgetId, "kill", true));
+            killBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton b, boolean on) {
+                }
+            });
+            root.addView(killBox);
+        }
+
         // ---- interval ----
         TextView iv = new TextView(this);
         iv.setText(R.string.widget_config_interval);
@@ -212,16 +355,7 @@ public class WidgetConfigActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     pickedInterval = sec;
-                    // highlight the picked one
-                    ViewGroup p = (ViewGroup) v.getParent();
-                    for (int j = 0; j < p.getChildCount(); j++) {
-                        Button o = (Button) p.getChildAt(j);
-                        Object tag = o.getTag();
-                        o.setTextColor(tag != null && ((Integer) tag) == sec
-                                ? 0xFF111827 : 0xFFE5E7EB);
-                        o.getBackground().mutate().setTint(tag != null && ((Integer) tag) == sec
-                                ? 0xFF6EF535 : 0xFF374151);
-                    }
+                    restyleRow(intervals, sec);
                 }
             });
             b.setTag(sec);
@@ -234,8 +368,6 @@ public class WidgetConfigActivity extends Activity {
         root.addView(intervals);
 
         // ---- last error (diagnostic mode) ----
-        // Shows the last SSH failure for the currently-saved server of this
-        // widget — the full text the widget only shows truncated.
         String savedServer = WidgetConfig.loadServer(this, appWidgetId);
         if (savedServer != null) {
             String lastErr = Ssh.lastError(savedServer);
@@ -270,6 +402,25 @@ public class WidgetConfigActivity extends Activity {
                 }
                 WidgetConfig.saveServer(WidgetConfigActivity.this, appWidgetId, pickedServer);
                 WidgetConfig.saveInterval(WidgetConfigActivity.this, appWidgetId, pickedInterval);
+                WidgetPrefs.saveTheme(WidgetConfigActivity.this, appWidgetId, pickedTheme);
+                WidgetPrefs.saveAccent(WidgetConfigActivity.this, appWidgetId, pickedAccent);
+                WidgetPrefs.saveCompact(WidgetConfigActivity.this, appWidgetId, pickedCompact);
+                if (logPathInput != null) {
+                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
+                            "logpath", logPathInput.getText().toString().trim());
+                }
+                if (logLinesInput != null) {
+                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
+                            "loglines", logLinesInput.getText().toString().trim());
+                }
+                if (pingInput != null) {
+                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
+                            "ping", pingInput.getText().toString().trim());
+                }
+                if (killBox != null) {
+                    WidgetPrefs.saveExtraBool(WidgetConfigActivity.this, appWidgetId,
+                            "kill", killBox.isChecked());
+                }
                 StringBuilder csv = new StringBuilder();
                 for (String id : pickedItems) {
                     if (csv.length() > 0) {
@@ -278,6 +429,7 @@ public class WidgetConfigActivity extends Activity {
                     csv.append(id);
                 }
                 WidgetConfig.saveItems(WidgetConfigActivity.this, appWidgetId, csv.toString());
+                WidgetHistory.clear(WidgetConfigActivity.this, appWidgetId);
                 // First refresh immediately.
                 BaseWidget w = variantWidget(variant);
                 if (w != null) {
@@ -297,6 +449,73 @@ public class WidgetConfigActivity extends Activity {
 
         setContentView(scroll);
         getWindow().setBackgroundDrawableResource(android.R.color.background_dark);
+    }
+
+    private TextView sectionLabel(int res) {
+        TextView t = new TextView(this);
+        t.setText(res);
+        t.setTextSize(14);
+        t.setTextColor(0xFF6EF535);
+        t.setPadding(0, dp(10), 0, dp(4));
+        return t;
+    }
+
+    /** Highlight the picked button in a row of tagged buttons. */
+    private void restyleRow(LinearLayout row, Object value) {
+        for (int j = 0; j < row.getChildCount(); j++) {
+            Button o = (Button) row.getChildAt(j);
+            Object tag = o.getTag();
+            boolean on = tag != null && tag.equals(value);
+            o.setTextColor(on ? 0xFF111827 : 0xFFE5E7EB);
+            o.getBackground().mutate().setTint(on ? 0xFF6EF535 : 0xFF374151);
+        }
+    }
+
+    /** Map a provider class name to the variant key. */
+    static String variantOf(String cn) {
+        if (cn.endsWith("MetricsBarWidget")) return "metrics_bar";
+        if (cn.endsWith("MetricsRingWidget")) return "metrics_ring";
+        if (cn.endsWith("MetricsWideWidget")) return "metrics_wide";
+        if (cn.endsWith("DockerWideWidget")) return "docker_wide";
+        if (cn.endsWith("DockerWidget")) return "docker";
+        if (cn.endsWith("CommandsWidget")) return "commands";
+        if (cn.endsWith("GamesWidget")) return "games";
+        if (cn.endsWith("FirewallWidget")) return "firewall";
+        if (cn.endsWith("StatusWidget")) return "status";
+        if (cn.endsWith("FleetWidget")) return "fleet";
+        if (cn.endsWith("HealthWidget")) return "health";
+        if (cn.endsWith("UpdatesWidget")) return "updates";
+        if (cn.endsWith("CertsWidget")) return "certs";
+        if (cn.endsWith("ProcessesWidget")) return "processes";
+        if (cn.endsWith("NetWidget")) return "net";
+        if (cn.endsWith("ServicesWidget")) return "services";
+        if (cn.endsWith("LogWatchWidget")) return "logwatch";
+        if (cn.endsWith("ServerClockWidget")) return "clock";
+        return "metrics";
+    }
+
+    private String variantTitle(String v) {
+        int res;
+        if ("metrics_bar".equals(v)) res = R.string.widget_label_metrics_bar;
+        else if ("metrics_ring".equals(v)) res = R.string.widget_label_metrics_ring;
+        else if ("metrics_wide".equals(v)) res = R.string.widget_label_metrics_wide;
+        else if ("docker".equals(v)) res = R.string.widget_label_docker;
+        else if ("docker_wide".equals(v)) res = R.string.widget_label_docker_wide;
+        else if ("commands".equals(v)) res = R.string.widget_label_commands;
+        else if ("games".equals(v)) res = R.string.widget_label_games;
+        else if ("firewall".equals(v)) res = R.string.widget_label_firewall;
+        else if ("status".equals(v)) res = R.string.widget_label_status;
+        else if ("fleet".equals(v)) res = R.string.widget_label_fleet;
+        else if ("health".equals(v)) res = R.string.widget_label_health;
+        else if ("updates".equals(v)) res = R.string.widget_label_updates;
+        else if ("certs".equals(v)) res = R.string.widget_label_certs;
+        else if ("processes".equals(v)) res = R.string.widget_label_processes;
+        else if ("net".equals(v)) res = R.string.widget_label_net;
+        else if ("services".equals(v)) res = R.string.widget_label_services;
+        else if ("logwatch".equals(v)) res = R.string.widget_label_logwatch;
+        else if ("clock".equals(v)) res = R.string.widget_label_clock;
+        else res = R.string.widget_label_metrics;
+        return getString(res);
     }
 
     private void addItemCheckbox(final String id, String label, boolean checked) {
@@ -338,8 +557,17 @@ public class WidgetConfigActivity extends Activity {
         if ("metrics_bar".equals(variant)) {
             return new MetricsBarWidget();
         }
+        if ("metrics_ring".equals(variant)) {
+            return new MetricsRingWidget();
+        }
+        if ("metrics_wide".equals(variant)) {
+            return new MetricsWideWidget();
+        }
         if ("docker".equals(variant)) {
             return new DockerWidget();
+        }
+        if ("docker_wide".equals(variant)) {
+            return new DockerWideWidget();
         }
         if ("commands".equals(variant)) {
             return new CommandsWidget();
@@ -352,6 +580,33 @@ public class WidgetConfigActivity extends Activity {
         }
         if ("status".equals(variant)) {
             return new StatusWidget();
+        }
+        if ("fleet".equals(variant)) {
+            return new FleetWidget();
+        }
+        if ("health".equals(variant)) {
+            return new HealthWidget();
+        }
+        if ("updates".equals(variant)) {
+            return new UpdatesWidget();
+        }
+        if ("certs".equals(variant)) {
+            return new CertsWidget();
+        }
+        if ("processes".equals(variant)) {
+            return new ProcessesWidget();
+        }
+        if ("net".equals(variant)) {
+            return new NetWidget();
+        }
+        if ("services".equals(variant)) {
+            return new ServicesWidget();
+        }
+        if ("logwatch".equals(variant)) {
+            return new LogWatchWidget();
+        }
+        if ("clock".equals(variant)) {
+            return new ServerClockWidget();
         }
         return null;
     }

@@ -18,9 +18,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "native" / "android-widget"
 
-WIDGET_CLASSES = ["MetricsWidget", "MetricsBarWidget", "DockerWidget",
+WIDGET_CLASSES = ["MetricsWidget", "MetricsBarWidget", "MetricsRingWidget",
+                  "MetricsWideWidget", "DockerWidget", "DockerWideWidget",
                   "CommandsWidget", "GamesWidget", "FirewallWidget",
-                  "StatusWidget"]
+                  "StatusWidget", "FleetWidget", "HealthWidget",
+                  "UpdatesWidget", "CertsWidget", "ProcessesWidget",
+                  "NetWidget", "ServicesWidget", "LogWatchWidget",
+                  "ServerClockWidget"]
 
 
 def load(name: str, rel: str):
@@ -37,10 +41,10 @@ pft = load("patch_flet_template", "scripts/patch_flet_template.py")
 # ---------------------------------------------------------------------------
 # shared-block sanity
 # ---------------------------------------------------------------------------
-def test_all_seven_receivers_in_block():
+def test_all_receivers_in_block():
     for cls in WIDGET_CLASSES:
         assert f"dev.takvps.takvps.{cls}" in paw.MANIFEST_BLOCK, cls
-    assert paw.MANIFEST_BLOCK.count("APPWIDGET_UPDATE") == 7
+    assert paw.MANIFEST_BLOCK.count("APPWIDGET_UPDATE") == len(WIDGET_CLASSES)
     assert "WidgetConfigActivity" in paw.MANIFEST_BLOCK
 
 
@@ -92,7 +96,7 @@ def test_tree_patcher_full(tmp_path, capsys):
     sys.argv = ["patch_android_widget.py", str(android)]
     paw.main()
     out = capsys.readouterr().out
-    assert "15 java files" in out
+    assert "31 java files" in out
     assert "2 lib jars" in out
     man = (android / "app/src/main/AndroidManifest.xml").read_text()
     for cls in WIDGET_CLASSES:

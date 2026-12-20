@@ -10,6 +10,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 (features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
 
+### Added — Widget family v3: 19 widgets, every tool category + full personalization
+
+The home-screen widget family grows from 7 to **19 kinds**, covering every
+major tool category of the app, in multiple sizes, fully themeable — all
+still fully client-side (one SSH round-trip per refresh, no server installs).
+
+**New sizes for existing categories:**
+- **Metrics rings (2×2)** — CPU + RAM as donut gauges drawn with
+  android.graphics (rings read better than bars in a square).
+- **Metrics + chart (4×3)** — the four live bars PLUS a CPU/RAM sparkline
+  built from per-widget history (60-sample ring buffer), the home-screen
+  twin of the Monitor page's charts.
+- **Docker list (4×3)** — per-container state lines with live running/total.
+
+**New categories:**
+- **Fleet health (4×3)** — one colored line per server (all exported
+  servers polled): load / RAM / disk / failed units / reboot flag, health
+  classification matching `services/fleet.py`.
+- **Health score (2×2)** — the 0-100 score with the top issue, weights
+  mirroring `services/health.py`.
+- **Updates (2×2)** — pending package updates + security count + reboot
+  badge (apt/dnf/pacman/apk/zypper), like the Packages page headline.
+- **Certificates (2×2)** — every Let's Encrypt cert with days-to-expiry
+  (⚠ under 14d, ✗ expired).
+- **Processes (4×2)** — top-5 CPU hogs; tap a row twice to kill (TERM),
+  sudo-wrapped for password auth like the app.
+- **Network (4×2)** — listening ports, established connections, top remote
+  IPs, and an optional live ping target (set in config).
+- **Services (4×2)** — failed systemd units with tap-twice-to-restart.
+
+**New gadget types (not ports of app pages):**
+- **Log watch (4×2)** — live `tail` of any file on the server (path + line
+  count configurable per widget); the "glance at the log while it burns" tile.
+- **Server clock (2×2)** — the server's local time + UTC offset + NTP sync
+  flag, computed from the phone clock between SSH syncs; the ops tile for
+  "what time is it THERE when my cron runs".
+
+**Personalization (every widget):**
+- 4 themes (Dark / Light / AMOLED pure black / Midnight blue), 6 accent
+  colors, compact-text mode — per widget, mix and match across the screen.
+- Config screen rewritten: theme + accent pickers with live restyle,
+  per-type extras (log path/lines, ping target, kill toggle), and the
+  widget kind shown in the title.
+
+**UX details:**
+- Every widget shows "updated Ns/m/h ago" so a stalled (Doze) widget is
+  visibly stale instead of silently frozen.
+- Two-tap confirmation on destructive actions (kill process / restart unit).
+- Diagnostic error mode retained (first line on tiles, full text in config).
+- English + Persian strings for all 19 kinds.
+
+**Engineering:** one `RemoteCmd` module holds every new command + parser
+(each one sh script emitting key=value lines — one exec per refresh);
+`WidgetHistory` ring buffer + sparkline renderer; 19 new JVM parser tests
+(which caught two real parser bugs before shipping: multi-value ping line,
+services state read order); patcher + e2e render updated for 19 receivers.
+
 ### Added — Android home-screen widget (VPS health at a glance)
 A native Android app widget showing the connected server's health score
 (0-100, colored green/amber/red) on the device's home screen, without keeping

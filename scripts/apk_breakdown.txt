@@ -1,0 +1,24 @@
+total uncompressed: 198.4 MB
+
+=== by top-level dir ===
+     57.0 MB   28.7%  lib/x86_64
+     54.9 MB   27.7%  lib/arm64-v8a
+     45.3 MB   22.9%  lib/armeabi-v7a
+     11.0 MB    5.5%  assets/stdlib.zip
+     10.0 MB    5.1%  assets/app.zip
+      9.8 MB    4.9%  assets/sitepackages.zip
+      4.7 MB    2.4%  res
+      2.9 MB    1.5%  classes.dex
+      2.3 MB    1.2%  assets/flutter_assets
+      0.3 MB    0.1%  resources.arsc
+      0.1 MB    0.0%  META-INF
+      0.1 MB    0.0%  kotlin
+      0.0 MB    0.0%  AndroidManifest.xml
+      0.0 MB    0.0%  DebugProbesKt.bin
+      0.0 MB    0.0%  assets/dexopt
+      0.0 MB    0.0%  kotlin-tooling-metadata.json
+      0.0 MB    0.0%  assets/extract.zip
+
+=== python site-packages per ABI ===
+
+=== biggest python packages (summed across ABIs) ===

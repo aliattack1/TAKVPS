@@ -16,6 +16,7 @@ public class DockerWidget extends BaseWidget {
     // renders every template file and chokes on Jinja-looking double braces.
     // Parse the plain `docker ps` table with awk instead: name is the last
     // column, state comes from the STATUS column text ("Up …" / "Exited …").
+    static String psCmd() { return PS_CMD; }
     private static final String PS_CMD =
             "docker ps -a 2>/dev/null | awk 'NR>1{st=\"other\"; "
             + "if ($0 ~ / Up /) st=\"running\"; "
@@ -111,8 +112,11 @@ public class DockerWidget extends BaseWidget {
 
     private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_docker);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.docker_host,
                 s == null ? ctx.getString(R.string.widget_label_docker) : s.label());
+        v.setTextColor(R.id.docker_host, p.text());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, DockerWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

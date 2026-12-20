@@ -41,13 +41,13 @@ public class StatusWidget extends BaseWidget {
                         + "read l1 _ _ < /proc/loadavg; echo \"$up $l1\"", 12000);
                 if (r.failed()) {
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_down));
-                    v.setTextColor(R.id.status_state, Ui.COLOR_CRIT);
+                    v.setTextColor(R.id.status_state, Palette.of(ctx, id).crit());
                     // tiny tile: short tag line (full detail in config screen)
                     v.setTextViewText(R.id.status_detail,
                             s.credentialHint(ctx) + shortErr(r.transportErr));
                 } else if (!r.ok()) {
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_down));
-                    v.setTextColor(R.id.status_state, Ui.COLOR_CRIT);
+                    v.setTextColor(R.id.status_state, Palette.of(ctx, id).crit());
                     v.setTextViewText(R.id.status_detail, r.errText == null ? "" : r.errText.trim());
                 } else {
                     String[] p = r.out.trim().split("\\s+");
@@ -58,11 +58,13 @@ public class StatusWidget extends BaseWidget {
                         load = p.length > 1 ? p[1] : "—";
                     } catch (Exception ignored) {
                     }
+                    Ui.stamp(ctx, id);
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_up));
-                    v.setTextColor(R.id.status_state, Ui.COLOR_OK);
+                    v.setTextColor(R.id.status_state, Palette.of(ctx, id).ok());
                     v.setTextViewText(R.id.status_detail,
-                            String.format(Locale.US, "%s · load %s",
-                                    MetricsWidget.fmtUp(upH), load));
+                            String.format(Locale.US, "%s · load %s · %s",
+                                    MetricsWidget.fmtUp(upH), load,
+                                    Ui.ago(ctx, System.currentTimeMillis())));
                 }
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
@@ -72,8 +74,13 @@ public class StatusWidget extends BaseWidget {
 
     private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_status);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.status_host,
                 s == null ? ctx.getString(R.string.widget_title) : s.label());
+        v.setTextColor(R.id.status_host, p.text());
+        v.setTextColor(R.id.status_state, p.muted());
+        v.setTextColor(R.id.status_detail, p.muted());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, StatusWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

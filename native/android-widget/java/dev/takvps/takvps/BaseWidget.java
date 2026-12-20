@@ -29,17 +29,30 @@ import android.os.HandlerThread;
 abstract class BaseWidget extends AppWidgetProvider {
     static final String ACTION_REFRESH = "dev.takvps.takvps.WIDGET_REFRESH";
     static final String ACTION_RUN = "dev.takvps.takvps.WIDGET_RUN";
+    /** Processes widget: kill the Nth process (two-tap confirm). */
+    static final String ACTION_KILL = "dev.takvps.takvps.WIDGET_KILL";
+    /** Services widget: restart a failed unit (two-tap confirm). */
+    static final String ACTION_UNIT = "dev.takvps.takvps.WIDGET_UNIT";
     /** Per-widget command to run (Commands widget button tap). */
     static final String EXTRA_COMMAND_ID = "command_id";
+    /** Row index / unit name payload for KILL + UNIT. */
+    static final String EXTRA_ROW = "row";
+    static final String EXTRA_UNIT = "unit";
+    /** Second tap of the confirm pair? */
+    static final String EXTRA_CONFIRM = "confirm";
 
     private static HandlerThread sThread;
     static Handler bg;
 
     /** Subclass providers, for scheduling all widget kinds on boot. */
     static final Class<?>[] PROVIDERS = {
-            MetricsWidget.class, MetricsBarWidget.class, DockerWidget.class,
+            MetricsWidget.class, MetricsBarWidget.class, MetricsRingWidget.class,
+            MetricsWideWidget.class, DockerWidget.class, DockerWideWidget.class,
             CommandsWidget.class, GamesWidget.class, FirewallWidget.class,
-            StatusWidget.class,
+            StatusWidget.class, FleetWidget.class, HealthWidget.class,
+            UpdatesWidget.class, CertsWidget.class, ProcessesWidget.class,
+            NetWidget.class, ServicesWidget.class, LogWatchWidget.class,
+            ServerClockWidget.class,
     };
 
     // ------------------------------------------------------------------
@@ -101,6 +114,28 @@ abstract class BaseWidget extends AppWidgetProvider {
                     }
                 });
             }
+        } else if (ACTION_KILL.equals(action) || ACTION_UNIT.equals(action)) {
+            // Processes kill / Services unit-restart: routed to the owning
+            // provider class so the pending intents stay per-receiver.
+            final int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID);
+            final int row = intent.getIntExtra(EXTRA_ROW, -1);
+            final String unit = intent.getStringExtra(EXTRA_UNIT);
+            final boolean confirm = intent.getBooleanExtra(EXTRA_CONFIRM, false);
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                final Context app = context.getApplicationContext();
+                final AppWidgetManager mgr = AppWidgetManager.getInstance(app);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (ACTION_KILL.equals(action)) {
+                            ProcessesWidget.onKillTap(app, mgr, id, row, confirm);
+                        } else {
+                            ServicesWidget.onUnitTap(app, mgr, id, unit, confirm);
+                        }
+                    }
+                });
+            }
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
             // Re-schedule every widget's alarm after reboot (alarms don't
             // survive a restart).
@@ -119,6 +154,7 @@ abstract class BaseWidget extends AppWidgetProvider {
         for (int id : appWidgetIds) {
             cancel(context, id);
             WidgetConfig.clear(context, id);
+            WidgetHistory.clear(context, id);
         }
     }
 

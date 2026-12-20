@@ -1,0 +1,101 @@
+package dev.takvps.takvps;
+
+import android.appwidget.AppWidgetManager;
+import android.content.Context;
+import android.os.Bundle;
+import android.widget.RemoteViews;
+
+/**
+ * Metrics wide widget (4×3): the four bars PLUS a CPU/RAM sparkline built
+ * from per-widget history (WidgetHistory ring buffer) — the home-screen
+ * twin of the Monitor page's charts. Two samples per refresh would make the
+ * line advance at 2× the wall-clock rate, so history is pushed once per
+ * successful refresh only.
+ */
+public class MetricsWideWidget extends BaseWidget {
+
+    @Override
+    int layout() {
+        return R.layout.widget_metrics_wide;
+    }
+
+    @Override
+    void bindBusy(Context ctx, AppWidgetManager mgr, int id) {
+        RemoteViews v = base(ctx, id, null);
+        v.setTextViewText(R.id.mw_sub, ctx.getString(R.string.widget_refreshing));
+        mgr.updateAppWidget(id, v);
+    }
+
+    @Override
+    void refresh(final Context ctx, final AppWidgetManager mgr, final int id) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                Server s = serverOf(ctx, id);
+                RemoteViews v = base(ctx, id, s);
+                if (s == null) {
+                    v.setTextViewText(R.id.mw_sub, ctx.getString(R.string.widget_pick_server));
+                    mgr.updateAppWidget(id, v);
+                    return;
+                }
+                String[] err = new String[1];
+                Metrics m = Metrics.fetch(s, err);
+                Palette p = Palette.of(ctx, id);
+                if (m == null) {
+                    v.setTextViewText(R.id.mw_sub,
+                            s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
+                    v.setTextColor(R.id.mw_sub, p.crit());
+                } else {
+                    WidgetHistory.push(ctx, id, "cpu", m.cpu == null ? 0 : m.cpu);
+                    WidgetHistory.push(ctx, id, "ram", m.ram == null ? 0 : m.ram);
+                    Ui.stamp(ctx, id);
+
+                    MetricsWidget.bindMetric(v, R.id.mw_cpu_value, R.id.mw_cpu_bar, m.cpu);
+                    MetricsWidget.bindMetric(v, R.id.mw_ram_value, R.id.mw_ram_bar, m.ram);
+                    MetricsWidget.bindMetric(v, R.id.mw_swap_value, R.id.mw_swap_bar, m.swap);
+                    MetricsWidget.bindMetric(v, R.id.mw_disk_value, R.id.mw_disk_bar, m.disk);
+
+                    // sparkline: density-aware width, fixed height
+                    float density = ctx.getResources().getDisplayMetrics().density;
+                    int w = Math.round(320 * density);
+                    int h = Math.round(64 * density);
+                    v.setImageViewBitmap(R.id.mw_spark, WidgetHistory.sparkline(
+                            WidgetHistory.read(ctx, id, "cpu"),
+                            WidgetHistory.read(ctx, id, "ram"),
+                            w, h, p.accent(), p.warn(), p.accent(), p.track()));
+                    v.setTextViewText(R.id.mw_sub, "load " + m.fmtLoad()
+                            + " · up " + MetricsWidget.fmtUp(m.uptimeH)
+                            + " · " + Ui.ago(ctx, System.currentTimeMillis()));
+                    v.setTextColor(R.id.mw_sub, p.muted());
+                }
+                mgr.updateAppWidget(id, v);
+                schedule(ctx, id);
+            }
+        });
+    }
+
+    private RemoteViews base(Context ctx, int id, Server s) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics_wide);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
+        v.setTextViewText(R.id.mw_host,
+                s == null ? ctx.getString(R.string.widget_title) : s.label());
+        v.setTextColor(R.id.mw_host, p.text());
+        v.setTextColor(R.id.mw_sub, p.muted());
+        v.setOnClickPendingIntent(R.id.widget_root,
+                refreshPendingIntent(ctx, id, MetricsWideWidget.class));
+        v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));
+        return v;
+    }
+
+    /** Option APIs kept for the config activity (resize-aware rendering). */
+    static boolean compact(Context ctx, int id) {
+        return WidgetPrefs.loadCompact(ctx, id);
+    }
+
+    static void onOptionsChanged(Context ctx, int id, Bundle opts) {
+        // resize → nothing history-dependent to reload; next tick re-renders
+        AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+        new MetricsWideWidget().refresh(ctx, mgr, id);
+    }
+}

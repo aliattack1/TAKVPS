@@ -121,8 +121,11 @@ public class GamesWidget extends BaseWidget {
 
     private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_games);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.games_host,
                 s == null ? ctx.getString(R.string.widget_label_games) : s.label());
+        v.setTextColor(R.id.games_host, p.text());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, GamesWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

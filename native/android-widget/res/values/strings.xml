@@ -8,8 +8,14 @@
     <string name="widget_desc_widget_metrics">CPU, RAM, swap and disk live on your home screen</string>
     <string name="widget_label_metrics_bar">Metrics bar</string>
     <string name="widget_desc_widget_metrics_bar">One-line CPU/RAM/swap/disk percentages</string>
+    <string name="widget_label_metrics_ring">Metrics rings</string>
+    <string name="widget_desc_widget_metrics_ring">CPU + RAM as compact donut gauges</string>
+    <string name="widget_label_metrics_wide">Metrics + chart</string>
+    <string name="widget_desc_widget_metrics_wide">Live bars plus a CPU/RAM history chart</string>
     <string name="widget_label_docker">Docker</string>
     <string name="widget_desc_widget_docker">Running containers and their states</string>
+    <string name="widget_label_docker_wide">Docker list</string>
+    <string name="widget_desc_widget_docker_wide">Per-container state list with live counts</string>
     <string name="widget_label_commands">Commands</string>
     <string name="widget_desc_widget_commands">One-tap buttons for your saved commands</string>
     <string name="widget_label_games">Game servers</string>
@@ -18,6 +24,24 @@
     <string name="widget_desc_widget_firewall">Firewall backend and active state</string>
     <string name="widget_label_status">Server status</string>
     <string name="widget_desc_widget_status">Tiny up/down + uptime + load tile</string>
+    <string name="widget_label_fleet">Fleet health</string>
+    <string name="widget_desc_widget_fleet">One dot per server: load, RAM, disk, failed units</string>
+    <string name="widget_label_health">Health score</string>
+    <string name="widget_desc_widget_health">0–100 health score with the top issue</string>
+    <string name="widget_label_updates">Updates</string>
+    <string name="widget_desc_widget_updates">Pending package updates, security count, reboot flag</string>
+    <string name="widget_label_certs">Certificates</string>
+    <string name="widget_desc_widget_certs">TLS certificate days-to-expiry with warnings</string>
+    <string name="widget_label_processes">Processes</string>
+    <string name="widget_desc_widget_processes">Top CPU processes — tap twice to kill one</string>
+    <string name="widget_label_net">Network</string>
+    <string name="widget_desc_widget_net">Listening ports, connections, top IPs, optional ping</string>
+    <string name="widget_label_services">Services</string>
+    <string name="widget_desc_widget_services">Failed systemd units — tap twice to restart</string>
+    <string name="widget_label_logwatch">Log watch</string>
+    <string name="widget_desc_widget_logwatch">Live tail of any log file on the server</string>
+    <string name="widget_label_clock">Server clock</string>
+    <string name="widget_desc_widget_clock">The server\'s local time, UTC offset and NTP state</string>
 
     <!-- metric labels -->
     <string name="widget_cpu">CPU</string>
@@ -39,6 +63,60 @@
     <string name="widget_fw_active">active</string>
     <string name="widget_fw_inactive">inactive</string>
     <string name="widget_fw_none">No firewall found</string>
+
+    <!-- v3 widgets -->
+    <string name="widget_reboot_needed">reboot needed</string>
+    <string name="widget_health_sub">health score</string>
+    <string name="widget_issue_disk">Disk nearly full</string>
+    <string name="widget_issue_ram">RAM pressure</string>
+    <string name="widget_issue_swap">Swap almost full</string>
+    <string name="widget_issue_load">High load</string>
+    <string name="widget_issue_failed">Failed units</string>
+    <string name="widget_issue_reboot">Reboot required</string>
+    <string name="widget_issue_updates">Updates pending</string>
+    <string name="widget_issue_none">All good</string>
+    <string name="widget_upd_security">security</string>
+    <string name="widget_upd_uptodate">up to date</string>
+    <string name="widget_upd_available">updates available</string>
+    <string name="widget_no_certs">No certificates found</string>
+    <string name="widget_cert_expired">expired</string>
+    <string name="widget_cert_days">d</string>
+    <string name="widget_no_procs">No processes</string>
+    <string name="widget_kill_confirm">Tap again to kill ↑</string>
+    <string name="widget_kill_done">TERM sent: %1$s</string>
+    <string name="widget_kill_failed">kill failed</string>
+    <string name="widget_net_ports">ports</string>
+    <string name="widget_net_conns">conns</string>
+    <string name="widget_net_none">no connections</string>
+    <string name="widget_ping_ok">ping %1$s ms</string>
+    <string name="widget_ping_fail">ping failed</string>
+    <string name="widget_svc_running">system running</string>
+    <string name="widget_svc_state">system %1$s</string>
+    <string name="widget_svc_none_failed">No failed units 🎉</string>
+    <string name="widget_svc_restart_hint">Tap a unit twice to restart it</string>
+    <string name="widget_svc_confirm">Tap again to restart %1$s</string>
+    <string name="widget_svc_restarted">restarted %1$s</string>
+    <string name="widget_svc_restart_failed">restart %1$s failed</string>
+    <string name="widget_log_empty">(empty)</string>
+    <string name="widget_ago_now">now</string>
+    <string name="widget_ago_s">s ago</string>
+    <string name="widget_ago_m">m ago</string>
+    <string name="widget_ago_h">h ago</string>
+
+    <!-- config activity v2 -->
+    <string name="widget_config_fleet_note">This widget polls every exported server automatically — no server to pick.</string>
+    <string name="widget_config_theme">Theme</string>
+    <string name="widget_config_theme_dark">Dark</string>
+    <string name="widget_config_theme_light">Light</string>
+    <string name="widget_config_theme_amoled">AMOLED</string>
+    <string name="widget_config_theme_midnight">Midnight</string>
+    <string name="widget_config_accent">Accent color</string>
+    <string name="widget_config_compact">Compact text</string>
+    <string name="widget_config_logpath">Log file path</string>
+    <string name="widget_config_loglines">Lines to show</string>
+    <string name="widget_config_ping">Ping target (optional host or IP)</string>
+    <string name="widget_config_kill">Allow tap-to-kill processes</string>
+    <string name="widget_config_theme_hint">Theme and accent apply to this widget only — mix and match across your home screen.</string>
 
     <!-- config activity -->
     <string name="widget_config_title">TAKVPS widget</string>

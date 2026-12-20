@@ -14,9 +14,13 @@ sys.path.insert(0, str(REPO / "tests"))
 
 from patch_flet_template import find_template_zip, patch_zip  # noqa: E402
 
-WIDGET_CLASSES = ["MetricsWidget", "MetricsBarWidget", "DockerWidget",
+WIDGET_CLASSES = ["MetricsWidget", "MetricsBarWidget", "MetricsRingWidget",
+                  "MetricsWideWidget", "DockerWidget", "DockerWideWidget",
                   "CommandsWidget", "GamesWidget", "FirewallWidget",
-                  "StatusWidget"]
+                  "StatusWidget", "FleetWidget", "HealthWidget",
+                  "UpdatesWidget", "CertsWidget", "ProcessesWidget",
+                  "NetWidget", "ServicesWidget", "LogWatchWidget",
+                  "ServerClockWidget"]
 
 
 def main() -> int:
@@ -93,12 +97,17 @@ def main() -> int:
             assert f"dev.takvps.takvps.{cls}" in man, f"{cls} receiver missing!"
         assert "WidgetConfigActivity" in man, "config activity missing!"
         assert "RECEIVE_BOOT_COMPLETED" in man, "boot permission missing!"
-        assert man.count("APPWIDGET_UPDATE") == 7, man.count("APPWIDGET_UPDATE")
+        assert man.count("APPWIDGET_UPDATE") == 19, man.count("APPWIDGET_UPDATE")
         assert "{%" not in man and "{{" not in man, "unrendered Jinja left!"
         # all 7 java files + resources + jars land in the rendered tree
         for cls in WIDGET_CLASSES:
             assert (rendered / f"android/app/src/main/java/dev/takvps/takvps/{cls}.java").is_file(), cls
-        for res in ("widget_metrics_info", "widget_status_info", "widget_docker_info"):
+        for res in ("widget_metrics_info", "widget_status_info", "widget_docker_info",
+                    "widget_fleet_info", "widget_health_info", "widget_updates_info",
+                    "widget_certs_info", "widget_processes_info", "widget_net_info",
+                    "widget_services_info", "widget_log_watch_info",
+                    "widget_server_clock_info", "widget_metrics_ring_info",
+                    "widget_metrics_wide_info", "widget_docker_wide_info"):
             assert (rendered / f"android/app/src/main/res/xml/{res}.xml").is_file(), res
         assert (rendered / "android/app/src/main/res/layout/widget_metrics.xml").is_file()
         assert (rendered / "android/app/libs/jsch-0.2.26.jar").is_file(), "jsch jar missing!"

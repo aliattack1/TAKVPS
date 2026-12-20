@@ -36,13 +36,14 @@ public class MetricsBarWidget extends BaseWidget {
                     Metrics m = Metrics.fetch(s, err);
                     if (m == null) {
                         v.setTextViewText(R.id.bar_values,
-                                s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
-                        v.setTextColor(R.id.bar_values, Ui.COLOR_CRIT);
+                                s.credentialHint(ctx) + Ui.firstLine(err[0]));
+                        v.setTextColor(R.id.bar_values, Palette.of(ctx, id).crit());
                     } else {
+                        Ui.stamp(ctx, id);
                         v.setTextViewText(R.id.bar_values,
                                 "CPU " + Ui.pct(m.cpu) + "   RAM " + Ui.pct(m.ram)
                                         + "   SWAP " + Ui.pct(m.swap) + "   DISK " + Ui.pct(m.disk));
-                        v.setTextColor(R.id.bar_values, Ui.COLOR_TEXT);
+                        v.setTextColor(R.id.bar_values, Palette.of(ctx, id).text());
                     }
                 }
                 mgr.updateAppWidget(id, v);
@@ -53,8 +54,11 @@ public class MetricsBarWidget extends BaseWidget {
 
     private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics_bar);
+        Palette p = Palette.of(ctx, id);
+        p.applyBg(v);
         v.setTextViewText(R.id.bar_host,
                 s == null ? ctx.getString(R.string.widget_title) : s.label());
+        v.setTextColor(R.id.bar_host, p.accent());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, MetricsBarWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));
