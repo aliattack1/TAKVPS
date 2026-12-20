@@ -167,7 +167,12 @@ def test_pyproject_has_widget_proguard_rules():
     builds while debug builds (and the app's asyncssh) work fine.
     A cheap test here fails the CI test job in ~seconds instead of shipping
     a broken signed APK."""
-    import tomllib
+    # tomllib is stdlib on 3.11+; the CI matrix also runs 3.10, where the
+    # tomli backport is already a transitive dependency (pip/pytest land).
+    try:
+        import tomllib
+    except ModuleNotFoundError:                                # pragma: no cover
+        import tomli as tomllib
     doc = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     android = doc.get("tool", {}).get("flet", {}).get("android", {})
     rules = android.get("proguard_rules")
