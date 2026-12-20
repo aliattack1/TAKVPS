@@ -197,3 +197,31 @@ def test_template_patcher_boot_perm_is_marker_guarded(tmp_path):
         man = zf.read("build/{{cookiecutter.out_dir}}/android/app/src/main/"
                       "AndroidManifest.xml").decode()
     assert paw.BOOT_PERM_MARK in man
+
+
+def test_widget_res_files_do_not_collide_with_template():
+    """The flet build template ships its own res files (values/colors.xml
+    with flet_splash_background, styles, drawables). Our copy_tree OVERWRITES
+    same-named files — v4 broke the build by shadowing values/colors.xml.
+    Widget res files must use unique names (widget_* prefix or new names)."""
+    import zipfile
+    # names the template owns (from the pristine v1.1.4 zip listing)
+    template_res = {
+        "drawable/android12splash.png",
+        "drawable/launch_background.xml",
+        "drawable/splash.png",
+        "values/colors.xml",
+        "values/ic_launcher_background.xml",
+        "values/styles.xml",
+        "values-night/colors.xml",
+        "values-night/styles.xml",
+        "values-v31/styles.xml",
+        "values-night-v31/styles.xml",
+        "xml/provider_paths.xml",
+    }
+    ours = {
+        str(f.relative_to(SRC / "res"))
+        for f in (SRC / "res").rglob("*") if f.is_file()
+    }
+    clashes = ours & template_res
+    assert not clashes, f"widget res collides with the flet template: {sorted(clashes)}"
