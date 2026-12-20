@@ -83,7 +83,11 @@ MANIFEST_BLOCK = f"""\
 # permission is disabled — string presence in the source means nothing.
 BOOT_PERM_MARK = "<!-- takvps-widget-perm -->"
 BOOT_PERM = (f'{BOOT_PERM_MARK}\n'
-             '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />')
+             '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n'
+             '    <!-- Android 12+: exact alarms (the widgets\' self-scheduled\n'
+             '         refresh) need this; on 13+ without it we fall back to\n'
+             '         inexact alarms via the SecurityException path. -->\n'
+             '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />')
 
 MARK_BEGIN = "<!-- takvps-widget:begin"
 MARK_END = "takvps-widget:end -->"
@@ -110,6 +114,8 @@ def copy_tree(src: Path, dst: Path) -> list[Path]:
     for f in sorted(src.rglob("*")):
         if not f.is_file():
             continue
+        if f.name == "WidgetSshTestMain.java":
+            continue          # JVM-only integration-test entry, not shipped
         rel = f.relative_to(src)
         out = dst / rel
         out.parent.mkdir(parents=True, exist_ok=True)

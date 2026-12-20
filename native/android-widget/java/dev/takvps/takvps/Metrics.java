@@ -25,25 +25,35 @@ final class Metrics {
     private Metrics() {
     }
 
-    /** One-shot fetch+parse for a server. Returns null on SSH failure.
+    /** One-shot fetch+parse for a server. Returns the parsed Metrics, or
+     *  null with the diagnostic text written into errOut[0] on failure.
      *  /proc/stat fields: cpu user nice system idle iowait irq softirq steal.
      *  busy = user+system (fields 2+4); total = all (2..8) — nice included
      *  in total only (matches the app's Monitor semantics). */
-    static Metrics fetch(ServerStore.Server s) {
+    static Metrics fetch(Server s, String[] errOut) {
         String cmd =
                 "awk '{b=$2+$4} END{printf \"s1 %d\\n\", b}' /proc/stat;"
                 + "sleep 0.5;"
                 + "awk '{b=$2+$4; t=$2+$3+$4+$5+$6+$7+$8} "
                 + "END{printf \"s2 %d %d\\n\", b, t}' /proc/stat;"
-                + "awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {printf \"%s=%d \", $1, $2} END{print \"\"}' /proc/meminfo;"
+                + "awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {sub(\":\",\"\",$1); print $1 \"=\" $2}' /proc/meminfo;"
                 + "read _ l1 _ _ < /proc/loadavg; echo \"load=$l1\";"
                 + "read _ up _ < /proc/uptime; echo \"up=$up\";"
                 + "df -P / | awk 'NR==2{gsub(\"%\",\"\",$5); print $5}'";
         Ssh.Result r = Ssh.exec(s, cmd, 15000);
-        if (r == null || !r.ok()) {
+        if (r.failed()) {
+            if (errOut != null && errOut.length > 0) {
+                errOut[0] = r.transportErr;
+            }
             return null;
         }
-        return parse(r.out);
+        Metrics m = parse(r.out);
+        if (m == null && errOut != null && errOut.length > 0) {
+            String flat = r.out.trim().replaceAll("\\s+", " ");
+            errOut[0] = "PARSE: unexpected /proc output: "
+                    + flat.substring(0, Math.min(120, flat.length()));
+        }
+        return m;
     }
 
     static Metrics parse(String out) {

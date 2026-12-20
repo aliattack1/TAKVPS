@@ -39,6 +39,7 @@ class WidgetView:
                        "launcher's widget list and pick a server; that's the whole setup."),
                     size=12, opacity=0.7),
             self._variants_card(),
+            self._cred_warning(),
             self._list_card(_t("Servers the widgets can see"), "servers"),
             self._list_card(_t("Commands the widget can run"), "commands"),
             self._list_card(_t("Game servers"), "games"),
@@ -50,6 +51,24 @@ class WidgetView:
         ])
 
     # ---- cards ------------------------------------------------------
+    def _cred_warning(self) -> ft.Control | None:
+        """Warn about servers whose credentials didn't make it into the
+        export (vault was locked at export time, or no secret was ever
+        saved) — those widgets will fail with auth errors."""
+        data = widget_bridge.current_export()
+        missing = [s.get("name") or s.get("host") for s in data.get("servers", [])
+                   if not s.get("has_secret")]
+        if not missing:
+            return ft.Container()
+        return card(ft.Column([
+            ft.Text(self._t("⚠ These servers have no usable saved credentials — "
+                            "their widgets can't connect:"), size=13,
+                    color=ft.Colors.ORANGE, weight=ft.FontWeight.W_600),
+            ft.Text(" · ".join(missing[:8]), size=12, selectable=True),
+            ft.Text(self._t("Open the app, connect to the server once (or re-save its "
+                            "credentials), then press Re-export now."), size=11, opacity=0.7),
+        ], spacing=4))
+
     def _variants_card(self) -> ft.Control:
         _t = self._t
         rows = [ft.Row([ft.Text(name, weight=ft.FontWeight.W_600, expand=True),

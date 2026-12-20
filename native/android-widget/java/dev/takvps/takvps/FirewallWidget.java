@@ -32,7 +32,7 @@ public class FirewallWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.fw_state, ctx.getString(R.string.widget_pick_server));
@@ -40,8 +40,9 @@ public class FirewallWidget extends BaseWidget {
                     return;
                 }
                 Ssh.Result r = Ssh.exec(s, CMD, 15000);
-                if (r == null) {
-                    v.setTextViewText(R.id.fw_state, ctx.getString(R.string.widget_ssh_fail));
+                if (r.failed()) {
+                    v.setTextViewText(R.id.fw_state,
+                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
                     v.setTextColor(R.id.fw_state, Ui.COLOR_CRIT);
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
@@ -83,11 +84,10 @@ public class FirewallWidget extends BaseWidget {
         });
     }
 
-    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+    private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_firewall);
         v.setTextViewText(R.id.fw_host,
-                s == null ? ctx.getString(R.string.widget_label_firewall)
-                        : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_label_firewall) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, FirewallWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

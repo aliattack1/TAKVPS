@@ -42,7 +42,7 @@ public class DockerWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_pick_server));
@@ -50,9 +50,22 @@ public class DockerWidget extends BaseWidget {
                     return;
                 }
                 Ssh.Result r = Ssh.exec(s, PS_CMD, 15000);
-                if (r == null || !r.ok() || !r.out.contains("---")) {
-                    v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_ssh_fail));
+                if (r.failed()) {
+                    v.setTextViewText(R.id.docker_summary,
+                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
                     v.setTextColor(R.id.docker_summary, Ui.COLOR_CRIT);
+                    mgr.updateAppWidget(id, v);
+                    schedule(ctx, id);
+                    return;
+                }
+                if (!r.ok() || !r.out.contains("---")) {
+                    // docker missing/errored — show its stderr (diagnostic mode)
+                    String why = r.displayErr() == null ? "" : r.displayErr().trim();
+                    if (why.isEmpty()) {
+                        why = "docker command failed (exit " + r.exit + ") — docker installed?";
+                    }
+                    v.setTextViewText(R.id.docker_summary, why);
+                    v.setTextColor(R.id.docker_summary, Ui.COLOR_WARN);
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -96,10 +109,10 @@ public class DockerWidget extends BaseWidget {
         });
     }
 
-    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+    private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_docker);
         v.setTextViewText(R.id.docker_host,
-                s == null ? "Docker" : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_label_docker) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, DockerWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

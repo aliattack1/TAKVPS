@@ -136,9 +136,23 @@ abstract class BaseWidget extends AppWidgetProvider {
             return;                                // manual mode: tap only
         }
         long at = System.currentTimeMillis() + seconds * 1000L;
+        boolean exactOk = true;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {                                   // SCHEDULE_EXACT_ALARM granted?
+                exactOk = am.canScheduleExactAlarms();
+            } catch (Exception ignored) {           // paranoia on odd ROMs
+                exactOk = true;
+            }
+        }
         try {
-            // API 23+: setExactAndAllowWhileIdle fires even in Doze.
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            if (exactOk) {
+                // Fires even in Doze; re-arms itself on every tick.
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } else {
+                // Android 12+ without the exact-alarm permission: inexact
+                // but still works (may lag by a few minutes in Doze).
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            }
         } catch (SecurityException se) {
             am.setRepeating(AlarmManager.RTC_WAKEUP, at, seconds * 1000L, pi);
         }
@@ -201,7 +215,7 @@ abstract class BaseWidget extends AppWidgetProvider {
     abstract void bindBusy(Context ctx, AppWidgetManager mgr, int id);
 
     /** The server this widget is bound to, or null (renders a hint). */
-    static ServerStore.Server serverOf(Context ctx, int id) {
+    static Server serverOf(Context ctx, int id) {
         String sid = WidgetConfig.loadServer(ctx, id);
         return sid == null ? null : ServerStore.findServer(ctx, sid);
     }

@@ -34,7 +34,7 @@ public class GamesWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.games_summary, ctx.getString(R.string.widget_pick_server));
@@ -57,8 +57,9 @@ public class GamesWidget extends BaseWidget {
                             .append(" 2>/dev/null); ");
                 }
                 Ssh.Result r = Ssh.exec(s, cmd.toString(), 15000);
-                if (r == null) {
-                    v.setTextViewText(R.id.games_summary, ctx.getString(R.string.widget_ssh_fail));
+                if (r.failed()) {
+                    v.setTextViewText(R.id.games_summary,
+                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
                     v.setTextColor(R.id.games_summary, Ui.COLOR_CRIT);
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
@@ -118,11 +119,10 @@ public class GamesWidget extends BaseWidget {
         return out;
     }
 
-    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+    private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_games);
         v.setTextViewText(R.id.games_host,
-                s == null ? ctx.getString(R.string.widget_label_games)
-                        : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_label_games) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, GamesWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

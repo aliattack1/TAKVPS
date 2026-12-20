@@ -509,6 +509,10 @@ class AppContext:
             # scrypt is CPU-heavy: keep it off the UI thread
             if not await asyncio.to_thread(self.vault.unlock, pw):
                 toast(self.page, translate("Wrong passphrase.", self.store.data.language), error=True)
+                continue
+            # Secrets are readable again — re-export for the widgets (an
+            # export written while the vault was locked carries empties).
+            self._export_for_widgets()
         return True
 
     async def fill_password(self, creds: Credentials, auth: str) -> bool:
@@ -563,6 +567,10 @@ class AppContext:
         self.conns.touch(p.id)
         self.store.data.last_connection_id = p.id
         self.store.save()
+        # The vault just got used successfully — credentials are definitely
+        # available in plaintext right now, so refresh the widget export
+        # (covers the "vault was locked at boot → empty export" case).
+        self._export_for_widgets()
         await self.refresh_sysinfo()
         self.sync_alerts()
         return True

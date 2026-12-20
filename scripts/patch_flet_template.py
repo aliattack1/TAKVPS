@@ -95,7 +95,8 @@ def _rel_files_under(src: Path) -> dict[str, Path]:
     """{zip-relative-path: source-file} for every file under src."""
     out = {}
     for f in sorted(src.rglob("*")):
-        if f.is_file():
+        if f.is_file() and f.name != "WidgetSshTestMain.java":
+            # WidgetSshTestMain is the JVM-only test entry, never shipped.
             out[f.relative_to(src).as_posix()] = f
     return out
 

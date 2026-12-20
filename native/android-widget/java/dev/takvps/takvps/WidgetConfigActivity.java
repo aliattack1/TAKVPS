@@ -104,7 +104,7 @@ public class WidgetConfigActivity extends Activity {
         root.addView(hint);
 
         // ---- server list ----
-        ServerStore.Server[] servers = ServerStore.loadServers(this);
+        Server[] servers = ServerStore.loadServers(this);
         if (servers.length == 0) {
             TextView empty = new TextView(this);
             empty.setText(R.string.widget_config_no_servers);
@@ -122,10 +122,10 @@ public class WidgetConfigActivity extends Activity {
             String savedServer = WidgetConfig.loadServer(this, appWidgetId);
             RadioGroup rg = new RadioGroup(this);
             rg.setPadding(0, dp(4), 0, dp(8));
-            for (final ServerStore.Server s : servers) {
+            for (final Server s : servers) {
                 RadioButton rb = new RadioButton(this);
-                rb.setText((s.name == null || s.name.isEmpty() ? s.host : s.name)
-                        + "  ·  " + s.username + "@" + s.host);
+                rb.setText(s.label() + "  ·  " + s.username + "@" + s.host
+                        + (s.hasSecret ? "" : "  ⚠"));
                 rb.setTextSize(14);
                 rb.setTextColor(0xFFE5E7EB);
                 rb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
@@ -232,6 +232,27 @@ public class WidgetConfigActivity extends Activity {
         }
         pickedInterval = savedInterval;
         root.addView(intervals);
+
+        // ---- last error (diagnostic mode) ----
+        // Shows the last SSH failure for the currently-saved server of this
+        // widget — the full text the widget only shows truncated.
+        String savedServer = WidgetConfig.loadServer(this, appWidgetId);
+        if (savedServer != null) {
+            String lastErr = Ssh.lastError(savedServer);
+            if (lastErr != null && !lastErr.isEmpty()) {
+                TextView errBox = new TextView(this);
+                errBox.setText(getString(R.string.widget_config_last_error) + "\n" + lastErr);
+                errBox.setTextSize(11);
+                errBox.setTextColor(0xFFF87171);
+                errBox.setBackgroundColor(0xFF221111);
+                errBox.setPadding(dp(8), dp(8), dp(8), dp(8));
+                errBox.setTextIsSelectable(true);
+                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ep.topMargin = dp(8);
+                root.addView(errBox, ep);
+            }
+        }
 
         // ---- save ----
         Button save = new Button(this);

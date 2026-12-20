@@ -44,11 +44,10 @@ public class CommandsWidget extends BaseWidget {
     }
 
     void render(Context ctx, AppWidgetManager mgr, int id, String lastResult) {
-        ServerStore.Server s = serverOf(ctx, id);
+        Server s = serverOf(ctx, id);
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_commands);
         v.setTextViewText(R.id.cmd_host,
-                s == null ? ctx.getString(R.string.widget_title)
-                        : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_title) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, CommandsWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));
@@ -99,7 +98,7 @@ public class CommandsWidget extends BaseWidget {
 
     /** Run one command now (called from BaseWidget's ACTION_RUN handler). */
     static void runNow(Context ctx, int appWidgetId, String commandId) {
-        ServerStore.Server s = serverOf(ctx, appWidgetId);
+        Server s = serverOf(ctx, appWidgetId);
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         if (s == null) {
             toast(ctx, ctx.getString(R.string.widget_pick_server));
@@ -127,10 +126,10 @@ public class CommandsWidget extends BaseWidget {
         }
         Ssh.Result r = Ssh.exec(s, full, 30000, stdin);
         String text;
-        if (r == null) {
-            text = ctx.getString(R.string.widget_ssh_fail);
+        if (r.failed()) {
+            text = s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr);
         } else {
-            String out = (r.out + " " + r.err).trim();
+            String out = (r.out + " " + r.errText).trim();
             if (out.length() > 300) {
                 out = out.substring(0, 300) + "…";
             }

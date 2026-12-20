@@ -31,4 +31,16 @@ final class Ui {
         return v == null ? COLOR_MUTED
                 : v >= 90 ? COLOR_CRIT : v >= 70 ? COLOR_WARN : COLOR_OK;
     }
+
+    /** Detailed error text for the widget body (diagnostic mode): the full
+     *  transport error, wrapped to fit. Falls back to the generic string
+     *  when the error is empty. */
+    static String errText(android.content.Context ctx, String err) {
+        if (err == null || err.trim().isEmpty()) {
+            return ctx.getString(R.string.widget_ssh_fail);
+        }
+        // Prefix the generic hint so the user still knows what to try, then
+        // the detail on its own line(s).
+        return ctx.getString(R.string.widget_ssh_fail) + "\n" + err.trim();
+    }
 }

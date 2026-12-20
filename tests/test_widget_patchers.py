@@ -92,17 +92,23 @@ def test_tree_patcher_full(tmp_path, capsys):
     sys.argv = ["patch_android_widget.py", str(android)]
     paw.main()
     out = capsys.readouterr().out
-    assert "14 java files" in out
+    assert "15 java files" in out
     assert "2 lib jars" in out
     man = (android / "app/src/main/AndroidManifest.xml").read_text()
     for cls in WIDGET_CLASSES:
         assert f"dev.takvps.takvps.{cls}" in man, cls
     assert "RECEIVE_BOOT_COMPLETED" in man
+    assert "SCHEDULE_EXACT_ALARM" in man
     gradle = (android / "app/build.gradle.kts").read_text()
     assert "takvps-widget-libs" in gradle
     assert 'fileTree(mapOf("dir" to "libs"' in gradle
     assert (android / "app/libs/jsch-0.2.26.jar").is_file()
     assert (android / "app/src/main/java/dev/takvps/takvps/MetricsWidget.java").is_file()
+    assert (android / "app/src/main/java/dev/takvps/takvps/Ssh.java").is_file()
+    assert (android / "app/src/main/java/dev/takvps/takvps/Server.java").is_file()
+    # the JVM-only integration-test entry must NOT ship in the APK
+    assert not (android / "app/src/main/java/dev/takvps/takvps/"
+                "WidgetSshTestMain.java").exists()
     assert (android / "app/src/main/res/xml/widget_metrics_info.xml").is_file()
     # idempotent
     paw.main()

@@ -29,7 +29,7 @@ public class StatusWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_pick_server));
@@ -39,9 +39,16 @@ public class StatusWidget extends BaseWidget {
                 }
                 Ssh.Result r = Ssh.exec(s, "read _ up _ < /proc/uptime; "
                         + "read l1 _ _ < /proc/loadavg; echo \"$up $l1\"", 12000);
-                if (r == null || !r.ok()) {
+                if (r.failed()) {
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_down));
                     v.setTextColor(R.id.status_state, Ui.COLOR_CRIT);
+                    // tiny tile: short tag line (full detail in config screen)
+                    v.setTextViewText(R.id.status_detail,
+                            s.credentialHint(ctx) + shortErr(r.transportErr));
+                } else if (!r.ok()) {
+                    v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_down));
+                    v.setTextColor(R.id.status_state, Ui.COLOR_CRIT);
+                    v.setTextViewText(R.id.status_detail, r.errText == null ? "" : r.errText.trim());
                 } else {
                     String[] p = r.out.trim().split("\\s+");
                     double upH = 0;
@@ -63,14 +70,23 @@ public class StatusWidget extends BaseWidget {
         });
     }
 
-    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+    private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_status);
         v.setTextViewText(R.id.status_host,
-                s == null ? ctx.getString(R.string.widget_title)
-                        : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_title) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, StatusWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));
         return v;
+    }
+
+    /** First line of the diagnostic, for the tiny tile. */
+    private static String shortErr(String err) {
+        if (err == null || err.trim().isEmpty()) {
+            return "";
+        }
+        String t = err.trim();
+        int nl = t.indexOf('\n');
+        return nl > 0 ? t.substring(0, nl) : t;
     }
 }

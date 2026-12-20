@@ -60,6 +60,10 @@ def _server_entry(p: ConnectionProfile, vault: Optional[Vault]) -> dict:
         "password": dec(p.password_enc) if p.auth == "password" else "",
         "key": dec(p.key_enc) if p.auth == "key" else "",
         "key_passphrase": dec(p.passphrase_enc),
+        # True when a secret is SAVED (independently of whether it could be
+        # decrypted right now) — lets the widget flag "credentials didn't
+        # make it into the export" vs a real network/auth failure.
+        "has_secret": bool(p.password_enc if p.auth == "password" else p.key_enc),
         "color": p.color,
     }
 

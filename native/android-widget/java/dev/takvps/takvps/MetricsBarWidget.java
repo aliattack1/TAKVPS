@@ -27,14 +27,16 @@ public class MetricsBarWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.bar_values, ctx.getString(R.string.widget_pick_server));
                 } else {
-                    Metrics m = Metrics.fetch(s);
+                    String[] err = new String[1];
+                    Metrics m = Metrics.fetch(s, err);
                     if (m == null) {
-                        v.setTextViewText(R.id.bar_values, ctx.getString(R.string.widget_ssh_fail));
+                        v.setTextViewText(R.id.bar_values,
+                                s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
                         v.setTextColor(R.id.bar_values, Ui.COLOR_CRIT);
                     } else {
                         v.setTextViewText(R.id.bar_values,
@@ -49,11 +51,10 @@ public class MetricsBarWidget extends BaseWidget {
         });
     }
 
-    private RemoteViews base(Context ctx, int id, ServerStore.Server s) {
+    private RemoteViews base(Context ctx, int id, Server s) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics_bar);
         v.setTextViewText(R.id.bar_host,
-                s == null ? ctx.getString(R.string.widget_title)
-                        : (s.name == null || s.name.isEmpty() ? s.host : s.name));
+                s == null ? ctx.getString(R.string.widget_title) : s.label());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, MetricsBarWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

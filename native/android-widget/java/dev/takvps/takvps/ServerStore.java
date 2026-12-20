@@ -14,28 +14,13 @@ import java.util.List;
  * (services/widget_bridge.py) into the app's private data dir.
  *
  * The exported file lives next to the app's own settings.json under
- * FLET_APP_STORAGE_DATA — on Android that is
- *   /data/data/<pkg>/files/ (application-support/data)
- * which the widget code (same process, same package) can read directly.
+ * FLET_APP_STORAGE_DATA — on Android that is /data/data/<pkg>/files/data —
+ * which the widget code (same process, same package) reads directly.
  *
- * The app re-exports on every relevant save, so the file is always current
- * with what the user sees in the Servers / Commands pages.
+ * The app re-exports on boot, on every relevant save, and after every
+ * successful connect / vault unlock, so the file stays current.
  */
 final class ServerStore {
-    /** One server the user has added in the app. */
-    static final class Server {
-        String id;
-        String name;
-        String host;
-        int port = 22;
-        String username;
-        String auth = "password";        // "password" | "key"
-        String password;                 // plaintext — the app decrypted it from the vault on export
-        String privateKey;               // OpenSSH PEM ("key" auth); may be null
-        String keyPassphrase;            // may be null
-        String color = "#3B82F6";
-    }
-
     /** One user-defined command (a "snippet" in the app). */
     static final class Command {
         String id;
@@ -60,8 +45,17 @@ final class ServerStore {
      *  getApplicationSupportDirectory + "data", see the flet template's
      *  main.dart) — the same directory settings.json lives in. The widget
      *  code shares the app process, so filesDir is ours too. */
-    private static File exportFile(Context ctx) {
+    static File exportFile(Context ctx) {
         return new File(new File(ctx.getFilesDir(), "data"), "widget_export.json");
+    }
+
+    /** Read the raw export (for diagnostics). Null when unreadable. */
+    static String rawExport(Context ctx) {
+        try {
+            return readExport(ctx);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static Server[] loadServers(Context ctx) {
@@ -76,6 +70,7 @@ final class ServerStore {
             v.password = s.optString("password");
             v.privateKey = s.optString("key");
             v.keyPassphrase = s.optString("key_passphrase");
+            v.hasSecret = s.optBoolean("has_secret");
             v.color = s.optString("color", "#3B82F6");
             return v.id.isEmpty() || v.host.isEmpty() ? null : v;
         }).toArray(new Server[0]);
@@ -139,7 +134,7 @@ final class ServerStore {
     private static String readExport(Context ctx) throws Exception {
         File f = exportFile(ctx);
         if (!f.isFile()) {
-            throw new IllegalStateException("no export");
+            throw new IllegalStateException("no export file at " + f);
         }
         java.io.FileInputStream in = new java.io.FileInputStream(f);
         try {

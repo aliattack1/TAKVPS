@@ -9,6 +9,10 @@ import android.widget.RemoteViews;
  * exactly what the user asked for instead of a single health score —
  * plus load average and uptime in the header. Fully client-side: every
  * refresh is one SSH round-trip over a cached session.
+ *
+ * Error rendering (diagnostic mode): the transport error text is shown
+ * under the bars, prefixed with the generic hint. Tap the gear for the
+ * full error in the config screen.
  */
 public class MetricsWidget extends BaseWidget {
 
@@ -30,7 +34,7 @@ public class MetricsWidget extends BaseWidget {
         post(new Runnable() {
             @Override
             public void run() {
-                ServerStore.Server s = serverOf(ctx, id);
+                Server s = serverOf(ctx, id);
                 RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_metrics);
                 wireRoot(ctx, v, id);
                 if (s == null) {
@@ -39,17 +43,15 @@ public class MetricsWidget extends BaseWidget {
                     return;
                 }
                 header(ctx, v, s, null);
-                Metrics m = Metrics.fetch(s);
+                String[] err = new String[1];
+                Metrics m = Metrics.fetch(s, err);
                 if (m == null) {
-                    v.setTextViewText(R.id.metric_cpu_value, "!");
-                    v.setTextColor(R.id.metric_cpu_value, Ui.COLOR_CRIT);
-                    v.setTextViewText(R.id.metric_ram_value, "!");
-                    v.setTextColor(R.id.metric_ram_value, Ui.COLOR_CRIT);
-                    v.setTextViewText(R.id.metric_swap_value, "!");
-                    v.setTextColor(R.id.metric_swap_value, Ui.COLOR_CRIT);
-                    v.setTextViewText(R.id.metric_disk_value, "!");
-                    v.setTextColor(R.id.metric_disk_value, Ui.COLOR_CRIT);
-                    v.setTextViewText(R.id.metric_sub, ctx.getString(R.string.widget_ssh_fail));
+                    bindErr(v, R.id.metric_cpu_value, R.id.metric_cpu_bar);
+                    bindErr(v, R.id.metric_ram_value, R.id.metric_ram_bar);
+                    bindErr(v, R.id.metric_swap_value, R.id.metric_swap_bar);
+                    bindErr(v, R.id.metric_disk_value, R.id.metric_disk_bar);
+                    v.setTextViewText(R.id.metric_sub,
+                            s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
                     v.setTextColor(R.id.metric_sub, Ui.COLOR_CRIT);
                 } else {
                     bindMetric(v, R.id.metric_cpu_value, R.id.metric_cpu_bar, m.cpu);
@@ -66,18 +68,23 @@ public class MetricsWidget extends BaseWidget {
         });
     }
 
+    private static void bindErr(RemoteViews v, int valueId, int barId) {
+        v.setTextViewText(valueId, "!");
+        v.setTextColor(valueId, Ui.COLOR_CRIT);
+        v.setProgressBar(barId, 100, 0, false);
+    }
+
     static void bindMetric(RemoteViews v, int valueId, int barId, Integer pct) {
         v.setTextViewText(valueId, Ui.pct(pct));
         v.setTextColor(valueId, Ui.levelColor(pct));
         v.setProgressBar(barId, 100, Ui.barLevel(pct), false);
     }
 
-    private void header(Context ctx, RemoteViews v, ServerStore.Server s, String override) {
+    private void header(Context ctx, RemoteViews v, Server s, String override) {
         if (override != null) {
             v.setTextViewText(R.id.metric_host, override);
         } else if (s != null) {
-            v.setTextViewText(R.id.metric_host,
-                    (s.name == null || s.name.isEmpty() ? s.host : s.name));
+            v.setTextViewText(R.id.metric_host, s.label());
         }
     }
 
