@@ -55,4 +55,20 @@ proguard_rules = [
   "-keep class com.jcraft.jsch.** { *; }",
   "-keep class net.i2p.crypto.eddsa.** { *; }",
   "-keep class dev.takvps.takvps.** { *; }",
+  # Plain -keep pulls in ALL of JSch, including code paths that reference
+  # optional dependencies not bundled in the APK. R8 errors on unresolved
+  # references from kept code ("Missing class com.sun.jna..." — v2.2.1 broke
+  # the build this way), so silence exactly the optional set (the full list
+  # comes from the actual R8 failure log of build 53): JNA + junixsocket
+  # (Pageant/local ssh-agent, desktop only), BouncyCastle (jsch's bc.* KEX
+  # backend — Android ships its own crippled BC, jsch falls back to jce),
+  # slf4j + log4j (optional logging), jgss (Kerberos GSS-API auth), and a
+  # JDK-internal EdDSA key class.
+  "-dontwarn com.sun.jna.**",
+  "-dontwarn org.newsclub.net.unix.**",
+  "-dontwarn org.bouncycastle.**",
+  "-dontwarn org.slf4j.**",
+  "-dontwarn org.apache.logging.log4j.**",
+  "-dontwarn org.ietf.jgss.**",
+  "-dontwarn sun.security.x509.**",
 ]

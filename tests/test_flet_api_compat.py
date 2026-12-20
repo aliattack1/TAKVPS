@@ -177,13 +177,13 @@ def test_pyproject_has_widget_proguard_rules():
     android = doc.get("tool", {}).get("flet", {}).get("android", {})
     rules = android.get("proguard_rules")
     assert isinstance(rules, list) and rules, "proguard_rules missing from [tool.flet.android]"
-    # EXACT rules, not just "mentions the package": v2.2 shipped
+    # EXACT keep rules, not just "mentions the package": v2.2 shipped
     # `-keep,allowshrinking,allowobfuscation` which is WORSE than useless —
     # allowshrinking lets R8 remove the classes anyway (same as keepnames)
     # and allowobfuscation would rename them so JSch's
     # Class.forName("com.jcraft.jsch.jce.Random") lookup fails identically.
     # The CI dex from that build was byte-identical to the broken one.
-    expected = {
+    expected_keeps = {
         "-keep class com.jcraft.jsch.** { *; }",
         "-keep class net.i2p.crypto.eddsa.** { *; }",
         "-keep class dev.takvps.takvps.** { *; }",
@@ -191,5 +191,12 @@ def test_pyproject_has_widget_proguard_rules():
     for rule in rules:
         assert "allowshrinking" not in rule and "allowobfuscation" not in rule, \
             f"plain -keep required (no modifiers): {rule}"
-    assert expected.issubset(set(rules)), \
-        f"missing rules: {expected - set(rules)}; got {rules}"
+    assert expected_keeps.issubset(set(rules)), \
+        f"missing keep rules: {expected_keeps - set(rules)}; got {rules}"
+    # -dontwarn for the optional deps kept-code references (JNA/Pageant,
+    # BouncyCastle bc.* KEX, slf4j/log4j, jgss, junixsocket): without them
+    # R8 aborts the release build with "Missing class com.sun.jna..." (v2.2.1).
+    warns = {r for r in rules if r.startswith("-dontwarn")}
+    for needed in ("com.sun.jna.**", "org.bouncycastle.**", "org.slf4j.**",
+                   "org.ietf.jgss.**"):
+        assert any(needed in w for w in warns), f"missing -dontwarn for {needed}"
