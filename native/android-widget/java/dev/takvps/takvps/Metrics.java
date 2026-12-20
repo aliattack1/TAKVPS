@@ -145,6 +145,14 @@ final class Metrics {
         return pct >= 90 ? Ui.COLOR_CRIT : pct >= 70 ? Ui.COLOR_WARN : Ui.COLOR_OK;
     }
 
+    /** Palette-aware variant used by v4 widgets. */
+    static int levelColor(Integer pct, Palette p) {
+        if (pct == null) {
+            return p.muted();
+        }
+        return pct >= 90 ? p.crit() : pct >= 70 ? p.warn() : p.ok();
+    }
+
     String fmtLoad() {
         return load1 == null ? "—" : String.format(Locale.US, "%.2f", load1);
     }

@@ -93,8 +93,11 @@ jobs:
       - name: Build unsigned APK (no keystore needed)
         run: |
           flet build apk --verbose --yes \
+            --target-platform android-arm64 \
             --build-number ${{ github.run_number }} \
             --flutter-build-args=--android-skip-build-dependency-validation
+        # --target-platform android-arm64: arm64-v8a only (parity with the
+        # signed workflow — same ~180→~65 MB cut; see android-apk.yml).
         # No --android-signing-* flags → Flutter emits an unsigned release APK
         # (app-release-unsigned.apk). Valid artifact, just not signed for install.
         # --build-number (→ versionCode) is bumped per run for parity with the

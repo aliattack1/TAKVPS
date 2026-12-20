@@ -71,6 +71,17 @@ def jvm_build(tmp_path_factory) -> Path:
     # uses MetricsWidget.fmtUp — provide a minimal stub instead.
     # WidgetConfig is Android-bound (SharedPreferences); stub it — the
     # Ui.stamp/ago helpers only need prefs() to exist for compilation.
+    # Palette stub (Metrics.levelColor(pct, Palette) compiles against it).
+    (stub / "dev" / "takvps" / "takvps" / "Palette.java").write_text(
+        "package dev.takvps.takvps;\npublic final class Palette {\n"
+        "  Palette(int t, int a) { }\n"
+        "  public int muted() { return 0; }\n"
+        "  public int crit() { return 0; }\n"
+        "  public int warn() { return 0; }\n"
+        "  public int ok() { return 0; }\n"
+        "  public int text() { return 0; }\n"
+        "  public int track() { return 0; }\n"
+        "}\n")
     (stub / "dev" / "takvps" / "takvps" / "WidgetConfig.java").write_text(
         "package dev.takvps.takvps;\n"
         "public final class WidgetConfig {\n"

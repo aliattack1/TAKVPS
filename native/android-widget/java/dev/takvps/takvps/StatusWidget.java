@@ -42,6 +42,7 @@ public class StatusWidget extends BaseWidget {
                 if (r.failed()) {
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_down));
                     v.setTextColor(R.id.status_state, Palette.of(ctx, id).crit());
+                    v.setInt(R.id.status_dot, "setColorFilter", Palette.of(ctx, id).crit());
                     // tiny tile: short tag line (full detail in config screen)
                     v.setTextViewText(R.id.status_detail,
                             s.credentialHint(ctx) + shortErr(r.transportErr));
@@ -61,6 +62,7 @@ public class StatusWidget extends BaseWidget {
                     Ui.stamp(ctx, id);
                     v.setTextViewText(R.id.status_state, ctx.getString(R.string.widget_up));
                     v.setTextColor(R.id.status_state, Palette.of(ctx, id).ok());
+                    v.setInt(R.id.status_dot, "setColorFilter", Palette.of(ctx, id).ok());
                     v.setTextViewText(R.id.status_detail,
                             String.format(Locale.US, "%s · load %s · %s",
                                     MetricsWidget.fmtUp(upH), load,

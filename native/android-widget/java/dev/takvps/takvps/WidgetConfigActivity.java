@@ -5,9 +5,9 @@ import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -24,16 +24,29 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The setup screen for all 19 widget kinds: pick a server, refresh
- * interval, THEME + ACCENT (personalization, v3), and the per-type extras
- * (commands/games items, log path + line count, ping target, kill toggle,
- * compact text).
+ * Widget config screen — v4 redesign.
  *
- * Programmatic UI (no extra layout resources), dark brand styling.
- * The widget kind comes from the AppWidgetInfo's provider class name.
+ * Style: full-bleed dark canvas (#0D1117), rounded 16dp CARDS per section
+ * (#161D26 surface) with 16dp insets and 12dp vertical rhythm, 11sp
+ * overline section labels in accent, 14sp body, chips (pill shape, filled
+ * accent when selected) instead of rows of grey buttons, and a live theme
+ * preview at the top showing the picked theme on a mini widget mock.
+ *
+ * Sections (cards): Server → Appearance (theme chips, accent dots, compact)
+ * → per-type extras (log path/lines, ping, kill) → Refresh interval chips
+ * → diagnostics → Save. Same logic as v3; only the presentation changed.
  */
 public class WidgetConfigActivity extends Activity {
     public static final String EXTRA_VARIANT = "takvps_variant";
+
+    // canvas + surface palette (dark-only activity, matches app branding)
+    private static final int CANVAS = 0xFF0D1117;
+    private static final int SURFACE = 0xFF161D26;
+    private static final int SURFACE_2 = 0xFF1D2634;
+    private static final int HAIRLINE = 0xFF263243;
+    private static final int TXT = 0xFFE6EDF3;
+    private static final int TXT_2 = 0xFF8B98A9;
+    private static final int ACCENT = 0xFF6EF535;
 
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private String variant = "metrics";
@@ -43,10 +56,11 @@ public class WidgetConfigActivity extends Activity {
     private int pickedTheme = 0;
     private int pickedAccent = 0;
     private boolean pickedCompact = false;
-    private TextView pickServerLabel;
+    private TextView previewMock;
     private LinearLayout itemsBox;
     private EditText logPathInput, logLinesInput, pingInput;
     private CheckBox killBox, compactBox;
+    private LinearLayout accentRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,107 +87,87 @@ public class WidgetConfigActivity extends Activity {
         }
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(CANVAS);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        root.setPadding(pad, pad, pad, pad);
+        int pad = dp(16);
+        root.setPadding(pad, dp(20), pad, dp(24));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView title = new TextView(this);
-        title.setText(R.string.widget_config_title);
-        title.setTextSize(20);
-        title.setGravity(Gravity.CENTER);
-        title.setTextColor(0xFFE5E7EB);
-        root.addView(title);
-
+        // ---------- header ----------
         TextView kind = new TextView(this);
         kind.setText(variantTitle(variant));
-        kind.setTextSize(13);
-        kind.setGravity(Gravity.CENTER);
-        kind.setPadding(0, dp(2), 0, 0);
-        kind.setTextColor(0xFF6EF535);
+        kind.setTextSize(24);
+        kind.setTypeface(Typeface.DEFAULT_BOLD);
+        kind.setTextColor(TXT);
         root.addView(kind);
 
         TextView hint = new TextView(this);
         hint.setText(R.string.widget_config_hint);
         hint.setTextSize(13);
-        hint.setPadding(0, dp(8), 0, dp(16));
-        hint.setTextColor(0xFF9CA3AF);
+        hint.setLineSpacing(dp(2), 1f);
+        hint.setPadding(0, dp(4), 0, 0);
+        hint.setTextColor(TXT_2);
         root.addView(hint);
 
-        // ---- server list ----
+        // ---------- live preview mock ----------
+        root.addView(previewCard());
+
+        // ---------- server ----------
         Server[] servers = ServerStore.loadServers(this);
+        LinearLayout serverCard = card(R.string.widget_config_pick_server);
         if (servers.length == 0) {
             TextView empty = new TextView(this);
             empty.setText(R.string.widget_config_no_servers);
             empty.setTextSize(14);
-            empty.setPadding(0, dp(12), 0, dp(12));
             empty.setTextColor(0xFFF59E0B);
-            root.addView(empty);
+            serverCard.addView(empty);
+        } else if ("fleet".equals(variant)) {
+            TextView note = new TextView(this);
+            note.setText(R.string.widget_config_fleet_note);
+            note.setTextSize(14);
+            note.setTextColor(TXT);
+            serverCard.addView(note);
+            pickedServer = servers[0].id;
         } else {
-            pickServerLabel = new TextView(this);
-            pickServerLabel.setText(R.string.widget_config_pick_server);
-            pickServerLabel.setTextSize(14);
-            pickServerLabel.setTextColor(0xFF6EF535);
-            root.addView(pickServerLabel);
-
+            RadioGroup rg = new RadioGroup(this);
             String savedServer = WidgetConfig.loadServer(this, appWidgetId);
-            if ("fleet".equals(variant)) {
-                // fleet polls every server — server choice is not needed,
-                // but keep the label informative instead of a radio group.
-                TextView note = new TextView(this);
-                note.setText(R.string.widget_config_fleet_note);
-                note.setTextSize(13);
-                note.setPadding(0, dp(4), 0, dp(8));
-                note.setTextColor(0xFF9CA3AF);
-                root.addView(note);
-                pickedServer = servers.length > 0 ? servers[0].id : null;
-            } else {
-                RadioGroup rg = new RadioGroup(this);
-                rg.setPadding(0, dp(4), 0, dp(8));
-                for (final Server s : servers) {
-                    RadioButton rb = new RadioButton(this);
-                    rb.setText(s.label() + "  ·  " + s.username + "@" + s.host
-                            + (s.hasSecret ? "" : "  ⚠"));
-                    rb.setTextSize(14);
-                    rb.setTextColor(0xFFE5E7EB);
-                    rb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
-                    if (savedServer != null && savedServer.equals(s.id)) {
-                        rb.setChecked(true);
-                        pickedServer = s.id;
-                    }
-                    rb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                        @Override
-                        public void onCheckedChanged(CompoundButton b, boolean on) {
-                            if (on) {
-                                pickedServer = s.id;
-                            }
-                        }
-                    });
-                    rg.addView(rb);
+            for (final Server s : servers) {
+                RadioButton rb = new RadioButton(this);
+                rb.setText(serverLabel(s));
+                rb.setTextSize(14);
+                rb.setTextColor(TXT);
+                rb.setPadding(dp(8), dp(6), dp(8), dp(6));
+                rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+                if (savedServer != null && savedServer.equals(s.id)) {
+                    rb.setChecked(true);
+                    pickedServer = s.id;
                 }
-                root.addView(rg);
+                rb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on) {
+                            pickedServer = s.id;
+                        }
+                    }
+                });
+                rg.addView(rb);
             }
+            serverCard.addView(rg);
         }
+        root.addView(serverCard);
 
-        // ---- items (commands / games only) ----
+        // ---------- items (commands/games) ----------
         if ("commands".equals(variant) || "games".equals(variant)) {
             boolean isCmd = "commands".equals(variant);
-            TextView lbl = new TextView(this);
-            lbl.setText(isCmd ? R.string.widget_config_pick_commands
+            LinearLayout itemsCard = card(isCmd ? R.string.widget_config_pick_commands
                     : R.string.widget_config_pick_games);
-            lbl.setTextSize(14);
-            lbl.setTextColor(0xFF6EF535);
-            lbl.setPadding(0, dp(8), 0, dp(4));
-            root.addView(lbl);
-
+            itemsBox = new LinearLayout(this);
+            itemsBox.setOrientation(LinearLayout.VERTICAL);
             String savedCsv = WidgetConfig.loadItems(this, appWidgetId);
             List<String> saved = savedCsv == null || savedCsv.trim().isEmpty()
                     ? null : java.util.Arrays.asList(savedCsv.split(","));
-
-            itemsBox = new LinearLayout(this);
-            itemsBox.setOrientation(LinearLayout.VERTICAL);
             if (isCmd) {
                 for (ServerStore.Command c : ServerStore.loadCommands(this)) {
                     addItemCheckbox(c.id, c.name, saved == null || saved.contains(c.id));
@@ -189,95 +183,48 @@ public class WidgetConfigActivity extends Activity {
                     addEmptyNote(R.string.widget_config_no_games);
                 }
             }
-            root.addView(itemsBox);
+            itemsCard.addView(itemsBox);
+            root.addView(itemsCard);
         }
 
-        // ---- theme + accent (personalization, every widget) ----
-        TextView themeHint = new TextView(this);
-        themeHint.setText(R.string.widget_config_theme_hint);
-        themeHint.setTextSize(11);
-        themeHint.setPadding(0, dp(10), 0, dp(4));
-        themeHint.setTextColor(0xFF9CA3AF);
-        root.addView(themeHint);
-
-        TextView themeLbl = new TextView(this);
-        themeLbl.setText(R.string.widget_config_theme);
-        themeLbl.setTextSize(14);
-        themeLbl.setTextColor(0xFF6EF535);
-        root.addView(themeLbl);
-
+        // ---------- appearance ----------
         pickedTheme = WidgetPrefs.loadTheme(this, appWidgetId);
+        pickedAccent = WidgetPrefs.loadAccent(this, appWidgetId);
+
+        LinearLayout lookCard = card(R.string.widget_config_theme);
+        LinearLayout themeChipRow = new LinearLayout(this);
+        themeChipRow.setOrientation(LinearLayout.HORIZONTAL);
         int[] themeNames = {R.string.widget_config_theme_dark,
                 R.string.widget_config_theme_light, R.string.widget_config_theme_amoled,
                 R.string.widget_config_theme_midnight};
-        LinearLayout themes = new LinearLayout(this);
-        themes.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < themeNames.length; i++) {
-            final int idx = i;
-            Button b = new Button(this);
-            b.setText(themeNames[i]);
-            b.setTextSize(12);
-            b.setTextColor(i == pickedTheme ? 0xFF111827 : 0xFFE5E7EB);
-            b.getBackground().mutate().setTint(i == pickedTheme ? 0xFF6EF535 : 0xFF374151);
-            b.setOnClickListener(new View.OnClickListener() {
+            addChip(themeChipRow, getString(themeNames[i]), i == pickedTheme, i, new ChipTap() {
                 @Override
-                public void onClick(View v) {
+                public void tap(LinearLayout row, int idx) {
                     pickedTheme = idx;
-                    restyleRow(themes, idx);
+                    restyleChipsByTag(row, idx);
+                    updatePreview();
                 }
             });
-            b.setTag(i);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bp.setMargins(dp(2), 0, dp(2), 0);
-            themes.addView(b, bp);
         }
-        root.addView(themes);
+        lookCard.addView(themeChipRow);
 
-        TextView accentLbl = new TextView(this);
-        accentLbl.setText(R.string.widget_config_accent);
-        accentLbl.setTextSize(14);
-        accentLbl.setPadding(0, dp(10), 0, dp(4));
-        accentLbl.setTextColor(0xFF6EF535);
-        root.addView(accentLbl);
-
-        pickedAccent = WidgetPrefs.loadAccent(this, appWidgetId);
-        LinearLayout accents = new LinearLayout(this);
-        accents.setOrientation(LinearLayout.HORIZONTAL);
+        TextView accentLbl = overline(R.string.widget_config_accent);
+        accentLbl.setPadding(0, dp(12), 0, dp(6));
+        lookCard.addView(accentLbl);
+        accentRow = new LinearLayout(this);
+        accentRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < Palette.ACCENTS.length; i++) {
-            final int idx = i;
-            Button b = new Button(this);
-            b.setText("●");
-            b.setTextColor(Palette.ACCENTS[i][0]);
-            b.setTextSize(18);
-            b.getBackground().mutate().setTint(i == pickedAccent
-                    ? Palette.ACCENTS[i][1] : 0xFF374151);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    pickedAccent = idx;
-                    for (int j = 0; j < accents.getChildCount(); j++) {
-                        Button o = (Button) accents.getChildAt(j);
-                        o.getBackground().mutate().setTint(
-                                ((Integer) o.getTag()) == idx
-                                        ? Palette.ACCENTS[idx][1] : 0xFF374151);
-                    }
-                }
-            });
-            b.setTag(i);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bp.setMargins(dp(2), 0, dp(2), 0);
-            accents.addView(b, bp);
+            addAccentDot(i);
         }
-        root.addView(accents);
+        lookCard.addView(accentRow);
 
-        // ---- compact text (all widgets) ----
         compactBox = new CheckBox(this);
         compactBox.setText(R.string.widget_config_compact);
-        compactBox.setTextSize(13);
-        compactBox.setTextColor(0xFFE5E7EB);
-        compactBox.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+        compactBox.setTextSize(14);
+        compactBox.setTextColor(TXT);
+        compactBox.setPadding(dp(8), dp(8), dp(8), dp(2));
+        compactBox.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         compactBox.setChecked(WidgetPrefs.loadCompact(this, appWidgetId));
         pickedCompact = compactBox.isChecked();
         compactBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -286,160 +233,98 @@ public class WidgetConfigActivity extends Activity {
                 pickedCompact = on;
             }
         });
-        root.addView(compactBox);
+        lookCard.addView(compactBox);
+        root.addView(lookCard);
 
-        // ---- per-type extras ----
+        // ---------- per-type extras ----------
         if ("logwatch".equals(variant)) {
-            root.addView(sectionLabel(R.string.widget_config_logpath));
-            logPathInput = new EditText(this);
-            logPathInput.setText(WidgetPrefs.loadExtra(this, appWidgetId, "logpath",
+            LinearLayout card = card(R.string.widget_label_logwatch);
+            card.addView(fieldLabel(R.string.widget_config_logpath));
+            logPathInput = field(WidgetPrefs.loadExtra(this, appWidgetId, "logpath",
                     "/var/log/syslog"));
-            logPathInput.setTextSize(13);
-            logPathInput.setTextColor(0xFFE5E7EB);
-            root.addView(logPathInput);
-            root.addView(sectionLabel(R.string.widget_config_loglines));
-            logLinesInput = new EditText(this);
-            logLinesInput.setText(WidgetPrefs.loadExtra(this, appWidgetId, "loglines", "8"));
-            logLinesInput.setTextSize(13);
-            logLinesInput.setTextColor(0xFFE5E7EB);
+            card.addView(logPathInput);
+            card.addView(fieldLabel(R.string.widget_config_loglines));
+            logLinesInput = field(WidgetPrefs.loadExtra(this, appWidgetId, "loglines", "8"));
             logLinesInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            root.addView(logLinesInput);
+            card.addView(logLinesInput);
+            root.addView(card);
         }
         if ("net".equals(variant)) {
-            root.addView(sectionLabel(R.string.widget_config_ping));
-            pingInput = new EditText(this);
-            String saved = WidgetPrefs.loadExtra(this, appWidgetId, "ping", "");
-            pingInput.setText(saved);
+            LinearLayout card = card(R.string.widget_label_net);
+            card.addView(fieldLabel(R.string.widget_config_ping));
+            pingInput = field(WidgetPrefs.loadExtra(this, appWidgetId, "ping", ""));
             pingInput.setHint("1.1.1.1");
-            pingInput.setTextSize(13);
-            pingInput.setTextColor(0xFFE5E7EB);
-            root.addView(pingInput);
+            card.addView(pingInput);
+            root.addView(card);
         }
         if ("processes".equals(variant)) {
+            LinearLayout card = card(R.string.widget_label_processes);
             killBox = new CheckBox(this);
             killBox.setText(R.string.widget_config_kill);
-            killBox.setTextSize(13);
-            killBox.setTextColor(0xFFE5E7EB);
-            killBox.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+            killBox.setTextSize(14);
+            killBox.setTextColor(TXT);
+            killBox.setPadding(dp(8), dp(8), dp(8), dp(2));
+            killBox.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
             killBox.setChecked(WidgetPrefs.loadExtraBool(this, appWidgetId, "kill", true));
-            killBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                @Override
-                public void onCheckedChanged(CompoundButton b, boolean on) {
-                }
-            });
-            root.addView(killBox);
+            card.addView(killBox);
+            root.addView(card);
         }
 
-        // ---- interval ----
-        TextView iv = new TextView(this);
-        iv.setText(R.string.widget_config_interval);
-        iv.setTextSize(14);
-        iv.setTextColor(0xFF6EF535);
-        iv.setPadding(0, dp(8), 0, dp(4));
-        root.addView(iv);
-
+        // ---------- interval ----------
+        LinearLayout ivCard = card(R.string.widget_config_interval);
         int savedInterval = WidgetConfig.loadInterval(this, appWidgetId);
+        pickedInterval = savedInterval;
         int[] secs = {15, 30, 60, 300, 0};
         String[] labels = {"15s", "30s", "1m", "5m",
                 getString(R.string.widget_config_manual)};
-        LinearLayout intervals = new LinearLayout(this);
-        intervals.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout intervalChipRow = new LinearLayout(this);
+        intervalChipRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < secs.length; i++) {
             final int sec = secs[i];
-            Button b = new Button(this);
-            b.setText(labels[i]);
-            b.setTextSize(12);
-            b.setTextColor(sec == savedInterval ? 0xFF111827 : 0xFFE5E7EB);
-            b.getBackground().mutate().setTint(sec == savedInterval ? 0xFF6EF535 : 0xFF374151);
-            b.setOnClickListener(new View.OnClickListener() {
+            addChip(intervalChipRow, labels[i], sec == savedInterval, sec, new ChipTap() {
                 @Override
-                public void onClick(View v) {
-                    pickedInterval = sec;
-                    restyleRow(intervals, sec);
+                public void tap(LinearLayout row, int idx) {
+                    Button b = (Button) row.getChildAt(idx);
+                    pickedInterval = (Integer) b.getTag();
+                    restyleChipsByTag(row, pickedInterval);
                 }
             });
-            b.setTag(sec);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            bp.setMargins(dp(2), 0, dp(2), 0);
-            intervals.addView(b, bp);
         }
-        pickedInterval = savedInterval;
-        root.addView(intervals);
+        ivCard.addView(intervalChipRow);
+        root.addView(ivCard);
 
-        // ---- last error (diagnostic mode) ----
+        // ---------- diagnostics ----------
         String savedServer = WidgetConfig.loadServer(this, appWidgetId);
         if (savedServer != null) {
             String lastErr = Ssh.lastError(savedServer);
             if (lastErr != null && !lastErr.isEmpty()) {
+                LinearLayout card = card(R.string.widget_config_last_error);
                 TextView errBox = new TextView(this);
-                errBox.setText(getString(R.string.widget_config_last_error) + "\n" + lastErr);
-                errBox.setTextSize(11);
+                errBox.setText(lastErr);
+                errBox.setTextSize(12);
                 errBox.setTextColor(0xFFF87171);
-                errBox.setBackgroundColor(0xFF221111);
-                errBox.setPadding(dp(8), dp(8), dp(8), dp(8));
                 errBox.setTextIsSelectable(true);
-                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                ep.topMargin = dp(8);
-                root.addView(errBox, ep);
+                card.addView(errBox);
+                root.addView(card);
             }
         }
 
-        // ---- save ----
+        // ---------- save ----------
         Button save = new Button(this);
         save.setText(R.string.widget_config_save);
-        save.setTextSize(15);
-        save.setTextColor(0xFF111827);
-        save.getBackground().mutate().setTint(0xFF6EF535);
+        save.setTextSize(16);
+        save.setTypeface(Typeface.DEFAULT_BOLD);
+        save.setTextColor(0xFF10240A);
+        save.setAllCaps(false);
+        save.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable saveBg = new GradientDrawable();
+        saveBg.setColor(ACCENT);
+        saveBg.setCornerRadius(dp(14));
+        save.setBackground(saveBg);
         save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (pickedServer == null) {
-                    android.widget.Toast.makeText(WidgetConfigActivity.this,
-                            R.string.widget_config_need_server, Toast_LEN_SHORT()).show();
-                    return;
-                }
-                WidgetConfig.saveServer(WidgetConfigActivity.this, appWidgetId, pickedServer);
-                WidgetConfig.saveInterval(WidgetConfigActivity.this, appWidgetId, pickedInterval);
-                WidgetPrefs.saveTheme(WidgetConfigActivity.this, appWidgetId, pickedTheme);
-                WidgetPrefs.saveAccent(WidgetConfigActivity.this, appWidgetId, pickedAccent);
-                WidgetPrefs.saveCompact(WidgetConfigActivity.this, appWidgetId, pickedCompact);
-                if (logPathInput != null) {
-                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
-                            "logpath", logPathInput.getText().toString().trim());
-                }
-                if (logLinesInput != null) {
-                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
-                            "loglines", logLinesInput.getText().toString().trim());
-                }
-                if (pingInput != null) {
-                    WidgetPrefs.saveExtra(WidgetConfigActivity.this, appWidgetId,
-                            "ping", pingInput.getText().toString().trim());
-                }
-                if (killBox != null) {
-                    WidgetPrefs.saveExtraBool(WidgetConfigActivity.this, appWidgetId,
-                            "kill", killBox.isChecked());
-                }
-                StringBuilder csv = new StringBuilder();
-                for (String id : pickedItems) {
-                    if (csv.length() > 0) {
-                        csv.append(',');
-                    }
-                    csv.append(id);
-                }
-                WidgetConfig.saveItems(WidgetConfigActivity.this, appWidgetId, csv.toString());
-                WidgetHistory.clear(WidgetConfigActivity.this, appWidgetId);
-                // First refresh immediately.
-                BaseWidget w = variantWidget(variant);
-                if (w != null) {
-                    AppWidgetManager mgr = AppWidgetManager.getInstance(WidgetConfigActivity.this);
-                    w.refresh(WidgetConfigActivity.this, mgr, appWidgetId);
-                }
-                Intent result = new Intent();
-                result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-                setResult(RESULT_OK, result);
-                finish();
+                saveAndFinish();
             }
         });
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
@@ -448,30 +333,265 @@ public class WidgetConfigActivity extends Activity {
         root.addView(save, bp);
 
         setContentView(scroll);
-        getWindow().setBackgroundDrawableResource(android.R.color.background_dark);
     }
 
-    private TextView sectionLabel(int res) {
+    // ------------------------------------------------------------------
+    // UI builders
+    // ------------------------------------------------------------------
+
+    /** Rounded surface card with an overline section label. */
+    private LinearLayout card(int titleRes) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(SURFACE);
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(1, HAIRLINE);
+        c.setBackground(bg);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        c.setLayoutParams(lp);
+        c.addView(overline(titleRes));
+        return c;
+    }
+
+    /** 11sp bold letter-spaced accent overline label. */
+    private TextView overline(int res) {
         TextView t = new TextView(this);
         t.setText(res);
-        t.setTextSize(14);
-        t.setTextColor(0xFF6EF535);
+        t.setTextSize(11);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.08f);
+        t.setTextColor(ACCENT);
+        t.setAllCaps(true);
+        return t;
+    }
+
+    private TextView fieldLabel(int res) {
+        TextView t = new TextView(this);
+        t.setText(res);
+        t.setTextSize(13);
+        t.setTextColor(TXT_2);
         t.setPadding(0, dp(10), 0, dp(4));
         return t;
     }
 
-    /** Highlight the picked button in a row of tagged buttons. */
-    private void restyleRow(LinearLayout row, Object value) {
+    private EditText field(String value) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextSize(14);
+        e.setTextColor(TXT);
+        e.setHintTextColor(TXT_2);
+        e.setBackgroundTintList(android.content.res.ColorStateList.valueOf(HAIRLINE));
+        e.setPadding(dp(10), dp(10), dp(10), dp(10));
+        return e;
+    }
+
+    private String serverLabel(Server s) {
+        return s.label() + "\n" + s.username + "@" + s.host
+                + (s.hasSecret ? "" : "  ⚠");
+    }
+
+    interface ChipTap {
+        void tap(LinearLayout row, int idx);
+    }
+
+    /** Pill chip; `tag` is the identity for restyling (theme idx or seconds). */
+    private void addChip(LinearLayout row, String label, boolean selected, Object tag,
+                         final ChipTap onTap) {
+        final Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(13);
+        b.setAllCaps(false);
+        b.setTextColor(selected ? 0xFF0D1117 : TXT);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setMinHeight(dp(36));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(selected ? ACCENT : SURFACE_2);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(1, selected ? ACCENT : HAIRLINE);
+        b.setBackground(bg);
+        b.setTag(tag);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                LinearLayout parent = (LinearLayout) v.getParent();
+                onTap.tap(parent, parent.indexOfChild(v));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        lp.rightMargin = dp(8);
+        row.addView(b, lp);
+    }
+
+    private void addAccentDot(final int idx) {
+        Button b = new Button(this);
+        b.setText("●");
+        b.setTextSize(20);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(dp(44));
+        b.setMinHeight(dp(44));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(idx == pickedAccent ? Palette.ACCENTS[idx][1] : SURFACE_2);
+        bg.setCornerRadius(dp(22));
+        bg.setStroke(dp(2), idx == pickedAccent ? Palette.ACCENTS[idx][1] : HAIRLINE);
+        b.setBackground(bg);
+        b.setTextColor(Palette.ACCENTS[idx][0]);
+        b.setTag(idx);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickedAccent = idx;
+                restyleDots(accentRow, idx);
+                updatePreview();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        lp.rightMargin = dp(8);
+        accentRow.addView(b, lp);
+    }
+
+    private void restyleChipsByTag(LinearLayout row, Object value) {
         for (int j = 0; j < row.getChildCount(); j++) {
             Button o = (Button) row.getChildAt(j);
-            Object tag = o.getTag();
-            boolean on = tag != null && tag.equals(value);
-            o.setTextColor(on ? 0xFF111827 : 0xFFE5E7EB);
-            o.getBackground().mutate().setTint(on ? 0xFF6EF535 : 0xFF374151);
+            boolean on = o.getTag() != null && o.getTag().equals(value);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(on ? ACCENT : SURFACE_2);
+            bg.setCornerRadius(dp(18));
+            bg.setStroke(1, on ? ACCENT : HAIRLINE);
+            o.setBackground(bg);
+            o.setTextColor(on ? 0xFF0D1117 : TXT);
         }
     }
 
-    /** Map a provider class name to the variant key. */
+    private void restyleDots(LinearLayout row, int pickedIdx) {
+        for (int j = 0; j < row.getChildCount(); j++) {
+            Button o = (Button) row.getChildAt(j);
+            int i = (Integer) o.getTag();
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(i == pickedIdx ? Palette.ACCENTS[i][1] : SURFACE_2);
+            bg.setCornerRadius(dp(22));
+            bg.setStroke(dp(2), i == pickedIdx ? Palette.ACCENTS[i][1] : HAIRLINE);
+            o.setBackground(bg);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // preview
+    // ------------------------------------------------------------------
+
+    /** Mini widget mock that live-reflects the theme pick. */
+    private LinearLayout previewCard() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        c.setLayoutParams(lp);
+        c.addView(overline(R.string.widget_config_preview));
+
+        previewMock = new TextView(this);
+        previewMock.setText("●  my-server\n\n98%");
+        previewMock.setTextSize(20);
+        previewMock.setTypeface(Typeface.DEFAULT_BOLD);
+        previewMock.setPadding(dp(14), dp(12), dp(14), dp(12));
+        c.addView(previewMock);
+        updatePreview();
+        return c;
+    }
+
+    private void updatePreview() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(previewBg(pickedTheme));
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(1, previewBorder(pickedTheme));
+        previewMock.setBackground(bg);
+        previewMock.setTextColor(previewText(pickedTheme));
+    }
+
+    private static int previewBg(int theme) {
+        switch (theme) {
+            case 1: return 0xFFF7F9FC;
+            case 2: return 0xFF000000;
+            case 3: return 0xFF0B1220;
+            default: return 0xFF16202E;
+        }
+    }
+
+    private static int previewBorder(int theme) {
+        switch (theme) {
+            case 1: return 0xFFE2E8F0;
+            case 2: return 0xFF1A1A1A;
+            case 3: return 0xFF1E3A5F;
+            default: return 0xFF223046;
+        }
+    }
+
+    private static int previewText(int theme) {
+        switch (theme) {
+            case 1: return 0xFF1F2937;
+            default: return 0xFFE5E7EB;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // save
+    // ------------------------------------------------------------------
+
+    private void saveAndFinish() {
+        if (pickedServer == null) {
+            android.widget.Toast.makeText(this, R.string.widget_config_need_server,
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        WidgetConfig.saveServer(this, appWidgetId, pickedServer);
+        WidgetConfig.saveInterval(this, appWidgetId, pickedInterval);
+        WidgetPrefs.saveTheme(this, appWidgetId, pickedTheme);
+        WidgetPrefs.saveAccent(this, appWidgetId, pickedAccent);
+        WidgetPrefs.saveCompact(this, appWidgetId, pickedCompact);
+        if (logPathInput != null) {
+            WidgetPrefs.saveExtra(this, appWidgetId, "logpath",
+                    logPathInput.getText().toString().trim());
+        }
+        if (logLinesInput != null) {
+            WidgetPrefs.saveExtra(this, appWidgetId, "loglines",
+                    logLinesInput.getText().toString().trim());
+        }
+        if (pingInput != null) {
+            WidgetPrefs.saveExtra(this, appWidgetId, "ping",
+                    pingInput.getText().toString().trim());
+        }
+        if (killBox != null) {
+            WidgetPrefs.saveExtraBool(this, appWidgetId, "kill", killBox.isChecked());
+        }
+        StringBuilder csv = new StringBuilder();
+        for (String id : pickedItems) {
+            if (csv.length() > 0) {
+                csv.append(',');
+            }
+            csv.append(id);
+        }
+        WidgetConfig.saveItems(this, appWidgetId, csv.toString());
+        WidgetHistory.clear(this, appWidgetId);
+        BaseWidget w = variantWidget(variant);
+        if (w != null) {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(this);
+            w.refresh(this, mgr, appWidgetId);
+        }
+        Intent result = new Intent();
+        result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        setResult(RESULT_OK, result);
+        finish();
+    }
+
+    // ------------------------------------------------------------------
+    // variant mapping (unchanged logic from v3)
+    // ------------------------------------------------------------------
+
     static String variantOf(String cn) {
         if (cn.endsWith("MetricsBarWidget")) return "metrics_bar";
         if (cn.endsWith("MetricsRingWidget")) return "metrics_ring";
@@ -522,9 +642,10 @@ public class WidgetConfigActivity extends Activity {
         CheckBox cb = new CheckBox(this);
         cb.setText(label);
         cb.setTextSize(14);
-        cb.setTextColor(0xFFE5E7EB);
+        cb.setTextColor(TXT);
         cb.setChecked(checked);
-        cb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF6EF535));
+        cb.setPadding(dp(8), dp(4), dp(8), dp(4));
+        cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         if (checked) {
             pickedItems.add(id);
         }
@@ -609,10 +730,6 @@ public class WidgetConfigActivity extends Activity {
             return new ServerClockWidget();
         }
         return null;
-    }
-
-    private int Toast_LEN_SHORT() {
-        return android.widget.Toast.LENGTH_SHORT;
     }
 
     /** PendingIntent that opens this config screen for one widget instance. */

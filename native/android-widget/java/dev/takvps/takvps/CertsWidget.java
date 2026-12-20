@@ -62,8 +62,8 @@ public class CertsWidget extends BaseWidget {
                             if (shown > 0) {
                                 sb.append('\n');
                             }
-                            String mark = c.daysLeft < 0 ? "✗"
-                                    : c.daysLeft < 14 ? "⚠" : "✓";
+                            String mark = c.daysLeft < 0 ? "○"
+                                    : c.daysLeft < 14 ? "•" : "●";
                             sb.append(mark).append(' ').append(c.name)
                                     .append("  ·  ")
                                     .append(c.daysLeft < 0
@@ -77,6 +77,8 @@ public class CertsWidget extends BaseWidget {
                         v.setTextColor(R.id.cert_rows, p.text());
                     }
                     Ui.stamp(ctx, id);
+                    v.setTextViewText(R.id.cert_stamp, Ui.ago(ctx, System.currentTimeMillis()));
+                    v.setTextColor(R.id.cert_stamp, p.muted());
                 }
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);

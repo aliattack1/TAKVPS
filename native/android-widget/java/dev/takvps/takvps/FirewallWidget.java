@@ -33,6 +33,7 @@ public class FirewallWidget extends BaseWidget {
             @Override
             public void run() {
                 Server s = serverOf(ctx, id);
+                Palette p = Palette.of(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.fw_state, ctx.getString(R.string.widget_pick_server));
@@ -42,8 +43,8 @@ public class FirewallWidget extends BaseWidget {
                 Ssh.Result r = Ssh.exec(s, CMD, 15000);
                 if (r.failed()) {
                     v.setTextViewText(R.id.fw_state,
-                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
-                    v.setTextColor(R.id.fw_state, Ui.COLOR_CRIT);
+                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
+                    v.setTextColor(R.id.fw_state, p.crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -62,22 +63,28 @@ public class FirewallWidget extends BaseWidget {
                 int color;
                 if (backend.isEmpty()) {
                     state = ctx.getString(R.string.widget_fw_none);
-                    color = Ui.COLOR_WARN;
+                    color = p.warn();
                 } else if ("ufw".equals(backend)) {
                     boolean active = ufwLine.toLowerCase().contains("active")
                             && !ufwLine.toLowerCase().contains("inactive");
                     state = "UFW · " + ctx.getString(active
                             ? R.string.widget_fw_active : R.string.widget_fw_inactive);
-                    color = active ? Ui.COLOR_OK : Ui.COLOR_WARN;
+                    color = active ? p.ok() : p.warn();
                 } else if ("firewall-cmd".equals(backend)) {
                     state = "firewalld";
-                    color = Ui.COLOR_OK;         // state query needs sudo; presence is enough
+                    color = p.ok();              // state query needs sudo; presence is enough
                 } else {
                     state = backend;
-                    color = Ui.COLOR_OK;
+                    color = p.ok();
                 }
                 v.setTextViewText(R.id.fw_state, state);
                 v.setTextColor(R.id.fw_state, color);
+                v.setTextViewText(R.id.fw_detail,
+                        "backend: " + (backend.isEmpty() ? "—" : backend));
+                v.setTextColor(R.id.fw_detail, p.muted());
+                Ui.stamp(ctx, id);
+                v.setTextViewText(R.id.fw_stamp, Ui.ago(ctx, System.currentTimeMillis()));
+                v.setTextColor(R.id.fw_stamp, p.muted());
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
             }

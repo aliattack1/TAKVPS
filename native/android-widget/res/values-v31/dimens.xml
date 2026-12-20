@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: use the OEM's own widget corner radius so our background
+     nests inside the launcher's clip concentrically (tier WS-2: never set a
+     custom radius when the system provides one). -->
+<resources>
+    <dimen name="widget_corner_radius">@android:dimen/system_app_widget_background_radius</dimen>
+</resources>

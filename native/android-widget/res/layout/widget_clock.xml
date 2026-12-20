@@ -1,58 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2×2 server clock: server-zone time + NTP flag. -->
+<!-- 2×2 server clock — hero time, date + zone/NTP captions. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_bg"
-    android:padding="10dp">
+    android:padding="@dimen/widget_padding">
 
-    <TextView
-        android:id="@+id/clock_host"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/widget_label_clock"
-        android:textSize="11sp"
-        android:textColor="#9ca3af"
-        android:maxLines="1"
-        android:ellipsize="end" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/clock_host"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/widget_label_clock"
+            android:textSize="12sp"
+            android:textColor="#9CA3AF"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <ImageView
+            android:id="@+id/widget_settings"
+            android:layout_width="@dimen/widget_gear"
+            android:layout_height="@dimen/widget_gear"
+            android:layout_marginStart="@dimen/widget_gap"
+            android:alpha="0.55"
+            android:src="@android:drawable/ic_menu_preferences"
+            android:contentDescription="@string/widget_settings_desc" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:gravity="center">
+        android:gravity="bottom">
 
         <TextView
             android:id="@+id/clock_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="40sp"
+            android:textSize="44sp"
             android:textStyle="bold"
-            android:textColor="#e5e7eb" />
+            android:lineSpacingExtra="-4sp"
+            android:textColor="#E5E7EB" />
 
         <TextView
             android:id="@+id/clock_date"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="12sp"
-            android:textColor="#9ca3af" />
+            android:textColor="#9CA3AF" />
 
         <TextView
             android:id="@+id/clock_zone"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/widget_gap_tight"
             android:textSize="11sp"
-            android:textColor="#6ef535" />
+            android:textStyle="bold"
+            android:textColor="#6EF535"
+            android:maxLines="1" />
     </LinearLayout>
-
-    <ImageView
-        android:id="@+id/widget_settings"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:layout_gravity="end"
-        android:src="@android:drawable/ic_menu_preferences"
-        android:contentDescription="@string/widget_settings_desc" />
 </LinearLayout>

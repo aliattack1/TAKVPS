@@ -177,6 +177,17 @@ def jvm_build(tmp_path_factory) -> Path:
                     "ServerClockWidget.java", "WidgetConfigActivity.java",
                     "WidgetConfig.java", "WidgetPrefs.java", "Palette.java",
                     "WidgetHistory.java"}
+    # Palette stub: Metrics.levelColor(pct, Palette) is compiled-only here.
+    (stub / "dev" / "takvps" / "takvps" / "Palette.java").write_text(
+        "package dev.takvps.takvps;\npublic final class Palette {\n"
+        "  Palette(int t, int a) { }\n"
+        "  public int muted() { return 0; }\n"
+        "  public int crit() { return 0; }\n"
+        "  public int warn() { return 0; }\n"
+        "  public int ok() { return 0; }\n"
+        "  public int text() { return 0; }\n"
+        "  public int track() { return 0; }\n"
+        "}\n")
     srcs = [s for s in (JAVA_DIR / "dev" / "takvps" / "takvps").glob("*.java")
             if s.name not in android_only]
     proc = subprocess.run(

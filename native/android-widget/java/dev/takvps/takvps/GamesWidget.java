@@ -35,6 +35,7 @@ public class GamesWidget extends BaseWidget {
             @Override
             public void run() {
                 Server s = serverOf(ctx, id);
+                Palette p = Palette.of(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.games_summary, ctx.getString(R.string.widget_pick_server));
@@ -60,7 +61,7 @@ public class GamesWidget extends BaseWidget {
                 if (r.failed()) {
                     v.setTextViewText(R.id.games_summary,
                             s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
-                    v.setTextColor(R.id.games_summary, Ui.COLOR_CRIT);
+                    v.setTextColor(R.id.games_summary, Palette.of(ctx, id).crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -79,7 +80,7 @@ public class GamesWidget extends BaseWidget {
                     String unit = t.substring(0, sp);
                     String state = t.substring(sp + 1);
                     String mark = "active".equals(state) ? "●"
-                            : "failed".equals(state) ? "✗" : "○";
+                            : "failed".equals(state) ? "○" : "•";
                     if ("active".equals(state)) {
                         up++;
                     }
@@ -95,8 +96,10 @@ public class GamesWidget extends BaseWidget {
                 }
                 v.setTextViewText(R.id.games_summary,
                         up + "/" + games.size() + " " + ctx.getString(R.string.widget_running));
-                v.setTextColor(R.id.games_summary, up == 0 ? Ui.COLOR_WARN : Ui.COLOR_OK);
+                v.setTextColor(R.id.games_summary, up == 0 ? p.warn() : p.ok());
+                Ui.stamp(ctx, id);
                 v.setTextViewText(R.id.games_list, sb.toString().trim());
+                v.setTextViewText(R.id.games_stamp, Ui.ago(ctx, System.currentTimeMillis()));
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
             }

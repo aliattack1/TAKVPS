@@ -89,9 +89,10 @@ public class FleetWidget extends BaseWidget {
                 v.setTextViewText(R.id.fleet_rows, sb.toString());
                 v.setTextColor(R.id.fleet_rows, p.text());
                 v.setTextViewText(R.id.fleet_summary,
-                        "✓" + ok + "  ~" + warn + "  ✗" + crit + "  ↓" + down
-                                + " · " + Ui.ago(ctx, System.currentTimeMillis()));
+                        "up " + ok + "   warn " + warn + "   crit " + crit + "   down " + down);
                 v.setTextColor(R.id.fleet_summary, p.muted());
+                v.setTextViewText(R.id.fleet_stamp, Ui.ago(ctx, System.currentTimeMillis()));
+                v.setTextColor(R.id.fleet_stamp, p.muted());
                 Ui.stamp(ctx, id);
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);

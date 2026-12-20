@@ -50,10 +50,10 @@ public class MetricsWideWidget extends BaseWidget {
                     WidgetHistory.push(ctx, id, "ram", m.ram == null ? 0 : m.ram);
                     Ui.stamp(ctx, id);
 
-                    MetricsWidget.bindMetric(v, R.id.mw_cpu_value, R.id.mw_cpu_bar, m.cpu);
-                    MetricsWidget.bindMetric(v, R.id.mw_ram_value, R.id.mw_ram_bar, m.ram);
-                    MetricsWidget.bindMetric(v, R.id.mw_swap_value, R.id.mw_swap_bar, m.swap);
-                    MetricsWidget.bindMetric(v, R.id.mw_disk_value, R.id.mw_disk_bar, m.disk);
+                    MetricsWidget.bindMetric(v, R.id.mw_cpu_value, R.id.mw_cpu_bar, m.cpu, p);
+                    MetricsWidget.bindMetric(v, R.id.mw_ram_value, R.id.mw_ram_bar, m.ram, p);
+                    MetricsWidget.bindMetric(v, R.id.mw_swap_value, R.id.mw_swap_bar, m.swap, p);
+                    MetricsWidget.bindMetric(v, R.id.mw_disk_value, R.id.mw_disk_bar, m.disk, p);
 
                     // sparkline: density-aware width, fixed height
                     float density = ctx.getResources().getDisplayMetrics().density;

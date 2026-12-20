@@ -38,18 +38,19 @@ public class MetricsRingWidget extends BaseWidget {
                 String[] err = new String[1];
                 Metrics m = Metrics.fetch(s, err);
                 if (m == null) {
-                    v.setImageViewBitmap(R.id.ring_cpu, WidgetHistory.sparkline(
-                            null, null, 160, 160, 0, 0, 0, 0));
                     v.setTextViewText(R.id.ring_sub,
-                            s.credentialHint(ctx) + Ui.errText(ctx, err[0]));
-                    v.setTextColor(R.id.ring_sub, Ui.COLOR_CRIT);
+                            s.credentialHint(ctx) + Ui.firstLine(err[0]));
+                    v.setTextColor(R.id.ring_sub, Palette.of(ctx, id).crit());
                 } else {
                     Palette p = Palette.of(ctx, id);
                     boolean compact = WidgetPrefs.loadCompact(ctx, id);
-                    v.setImageViewBitmap(R.id.ring_cpu, ring(m.cpu,
-                            compact ? 120 : 160, p));
-                    v.setImageViewBitmap(R.id.ring_ram, ring(m.ram,
-                            compact ? 120 : 160, p));
+                    int px = compact ? 96 : 132;
+                    v.setImageViewBitmap(R.id.ring_cpu, ring(m.cpu, px, p));
+                    v.setImageViewBitmap(R.id.ring_ram, ring(m.ram, px, p));
+                    v.setTextViewText(R.id.ring_cpu_value, Ui.pct(m.cpu));
+                    v.setTextColor(R.id.ring_cpu_value, p.text());
+                    v.setTextViewText(R.id.ring_ram_value, Ui.pct(m.ram));
+                    v.setTextColor(R.id.ring_ram_value, p.text());
                     v.setTextViewText(R.id.ring_sub, "load " + m.fmtLoad()
                             + " · up " + MetricsWidget.fmtUp(m.uptimeH)
                             + " · " + Ui.ago(ctx, System.currentTimeMillis()));

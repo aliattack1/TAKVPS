@@ -63,7 +63,7 @@ all built automatically by GitHub Actions.
 - **Outbound alert channels** — Telegram, Discord, ntfy, Pushover, webhook.
 - **Off-server backup destinations** — S3, Backblaze B2, SFTP, rclone.
 - **Status page** — generate + deploy a responsive HTML status page.
-- **Android home-screen widgets (19 kinds)** — every tool category at a
+- **Android home-screen widgets (19 kinds)** — arm64-v8a APK (~65 MB) — every tool category at a
   glance, fully client-side (SSH straight from the phone, nothing installed
   on the server): metrics in 4 sizes (bars, one-line, donut rings, and a
   4×3 with a live CPU/RAM sparkline), Docker (2 sizes), one-tap commands,

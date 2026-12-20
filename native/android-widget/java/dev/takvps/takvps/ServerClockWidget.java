@@ -97,7 +97,7 @@ public class ServerClockWidget extends BaseWidget {
         v.setTextColor(R.id.clock_time, p.text());
         v.setTextViewText(R.id.clock_date, dt.format(new Date(serverNow)));
         v.setTextColor(R.id.clock_date, p.muted());
-        String ntpFlag = "yes".equals(ntp) ? " ✓NTP" : "no".equals(ntp) ? " ✗NTP" : "";
+        String ntpFlag = "yes".equals(ntp) ? " · NTP" : "no".equals(ntp) ? " · NTP off" : "";
         v.setTextViewText(R.id.clock_zone, tzLabel + ntpFlag);
         v.setTextColor(R.id.clock_zone, p.accent());
     }

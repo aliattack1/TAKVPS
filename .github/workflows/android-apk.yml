@@ -98,12 +98,19 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           flet build apk --verbose --yes \
+            --target-platform android-arm64 \
             --build-number ${{ github.run_number }} \
             --android-signing-key-store "$HOME/takvps.keystore" \
             --android-signing-key-store-password "$KEYSTORE_PASSWORD" \
             --android-signing-key-alias "$KEY_ALIAS" \
             --android-signing-key-password "$KEY_PASSWORD" \
             --flutter-build-args=--android-skip-build-dependency-validation
+        # --target-platform android-arm64: arm64-v8a ONLY. This was
+        # configured in the old release.yml and got lost when the workflows
+        # were replaced — restoring it cuts the APK from ~180 MB to ~65 MB
+        # (drops the armeabi-v7a + x86_64 copies of Flutter/Python/crypto,
+        # ~110 MB of the universal APK). arm64-v8a covers every phone from
+        # ~2017 onward; the loss is x86_64 emulators + rare 32-bit devices.
         # `--flutter-build-args=--android-skip-build-dependency-validation`
         # is the *proper* flet-supported way to bypass Flutter's Gradle
         # ReleaseMinSdkCheck (and friends). flet-cli's `--flutter-build-args`

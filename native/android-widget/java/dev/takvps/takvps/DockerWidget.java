@@ -44,6 +44,7 @@ public class DockerWidget extends BaseWidget {
             @Override
             public void run() {
                 Server s = serverOf(ctx, id);
+                Palette p = Palette.of(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
                     v.setTextViewText(R.id.docker_summary, ctx.getString(R.string.widget_pick_server));
@@ -53,8 +54,8 @@ public class DockerWidget extends BaseWidget {
                 Ssh.Result r = Ssh.exec(s, PS_CMD, 15000);
                 if (r.failed()) {
                     v.setTextViewText(R.id.docker_summary,
-                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
-                    v.setTextColor(R.id.docker_summary, Ui.COLOR_CRIT);
+                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
+                    v.setTextColor(R.id.docker_summary, p.crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -66,7 +67,7 @@ public class DockerWidget extends BaseWidget {
                         why = "docker command failed (exit " + r.exit + ") — docker installed?";
                     }
                     v.setTextViewText(R.id.docker_summary, why);
-                    v.setTextColor(R.id.docker_summary, Ui.COLOR_WARN);
+                    v.setTextColor(R.id.docker_summary, p.warn());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -80,10 +81,13 @@ public class DockerWidget extends BaseWidget {
                     total = Integer.parseInt(counts[counts.length - 1].trim());
                 } catch (Exception ignored) {
                 }
-                v.setTextViewText(R.id.docker_summary,
-                        running + " / " + total + " " + ctx.getString(R.string.widget_running));
-                v.setTextColor(R.id.docker_summary,
-                        running == 0 ? Ui.COLOR_WARN : Ui.COLOR_OK);
+                v.setTextViewText(R.id.docker_summary, running + "/" + total);
+                v.setTextColor(R.id.docker_summary, p.text());
+                v.setTextViewText(R.id.docker_stamp,
+                        running + " " + ctx.getString(R.string.widget_running) + " · "
+                                + Ui.ago(ctx, Ui.stamped(ctx, id) == 0
+                                        ? System.currentTimeMillis() : Ui.stamped(ctx, id)));
+                v.setTextColor(R.id.docker_stamp, p.muted());
 
                 StringBuilder sb = new StringBuilder();
                 int shown = 0;
@@ -96,10 +100,10 @@ public class DockerWidget extends BaseWidget {
                     String name = t.substring(0, bar);
                     String state = t.substring(bar + 1);
                     String mark = "running".equals(state) ? "●" : "stopped".equals(state) ? "○" : "•";
-                    sb.append(mark).append(' ').append(name).append("  ·  ")
-                            .append(state).append('\n');
+                    sb.append(mark).append(' ').append(name).append('\n');
                     shown++;
                 }
+                Ui.stamp(ctx, id);
                 if (shown == 0) {
                     sb.append(ctx.getString(R.string.widget_no_containers));
                 }

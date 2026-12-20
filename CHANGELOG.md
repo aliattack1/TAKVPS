@@ -10,6 +10,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned work is tracked in [docs/PHASE14_IDEAS.md](./docs/PHASE14_IDEAS.md)
 (features) and [docs/WORKFLOWS_IDEAS.md](./docs/WORKFLOWS_IDEAS.md) (CI/CD).
 
+### Changed — Widget UI v4: full visual redesign + arm64-only APK
+
+**APK size:** both APK workflows build `--target-platform android-arm64`
+again (the setting existed in the old release.yml and was lost when the
+workflows were replaced). The APK drops from ~180 MB to ~65 MB; arm64-v8a
+covers every phone from ~2017 on.
+
+**Widget redesign** — every one of the 19 layouts rebuilt against a proper
+design system (Android app-widget quality tiers + Apple HIG widget rules),
+not a reskin:
+
+- Typography: a strict 4-step scale per widget — 12sp header/secondary,
+  11sp captions (nothing smaller), 20sp values, 28-48sp hero numbers with
+  tight line spacing. Before: arbitrary 10-16sp with no hierarchy.
+- Spacing: token-based (`dimens.xml`) 12dp content padding + 8dp rhythm;
+  48dp tap rows for processes/services, 48dp command buttons; 24dp gear
+  top-right at 55% alpha.
+- Corner radius: the background now follows `system_app_widget_background_
+  radius` on Android 12+ (values-v31) so it nests inside the launcher's
+  clip concentrically; 16dp fallback below.
+- Status: geometric glyphs only (● running / ○ stopped / • other) with
+  palette-driven colors — no more emoji marks that break across OEMs.
+- New list style: hero counts ("3/4") instead of sentence summaries;
+  container/game rows are name-only lines; meta moved to an 11sp footer
+  ("3 running · 12s ago").
+- Metric bars: 4dp height, palette-tinted fill + track at render time
+  (API 31+ setColorStateList; static green below).
+- Rings layout: donut + value side-by-side (44dp ring, 20sp value) instead
+  of a bare circle stack.
+- Clock/status: hero time bottom-left, zone+NTP as the accent line.
+- Every widget: error text is now one diagnostic line (full text stays in
+  the config screen), keeping tiles calm.
+
+**Config screen redesign** — dark canvas (#0D1117) with rounded 16dp
+section cards, accent overline labels, pill chips for theme + interval,
+44dp accent dots, a live mini-widget preview that reflects the theme pick,
+two-line server rows (name + user@host), and a full-width accent Save
+button. Same logic, completely new presentation.
+
+**Engineering:** Palette-driven colors everywhere (no hardcoded Ui.COLOR_*
+left in widget bodies), `Metrics.levelColor(pct, palette)` for themed
+levels, JVM test stubs for Palette, design audit in CI via the existing
+compile check (82 classes).
+
 ### Added — Widget family v3: 19 widgets, every tool category + full personalization
 
 The home-screen widget family grows from 7 to **19 kinds**, covering every

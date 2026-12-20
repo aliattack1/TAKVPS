@@ -62,12 +62,13 @@ public class DockerWideWidget extends BaseWidget {
                     total = Integer.parseInt(counts[counts.length - 1].trim());
                 } catch (Exception ignored) {
                 }
-                v.setTextViewText(R.id.dw_summary, running + " / " + total + " "
-                        + ctx.getString(R.string.widget_running) + " · "
-                        + Ui.ago(ctx, System.currentTimeMillis()));
-                v.setTextColor(R.id.dw_summary,
-                        running == 0 ? p.warn() : p.ok());
+                v.setTextViewText(R.id.dw_summary, running + "/" + total);
+                v.setTextColor(R.id.dw_summary, p.text());
                 Ui.stamp(ctx, id);
+                v.setTextViewText(R.id.dw_stamp,
+                        running + " " + ctx.getString(R.string.widget_running) + " · "
+                                + Ui.ago(ctx, System.currentTimeMillis()));
+                v.setTextColor(R.id.dw_stamp, p.muted());
 
                 StringBuilder sb = new StringBuilder();
                 int shown = 0;
@@ -81,8 +82,7 @@ public class DockerWideWidget extends BaseWidget {
                     String state = t.substring(bar + 1);
                     String mark = "running".equals(state) ? "●"
                             : "stopped".equals(state) ? "○" : "•";
-                    sb.append(mark).append(' ').append(name).append("  ·  ")
-                            .append(state).append('\n');
+                    sb.append(mark).append(' ').append(name).append('\n');
                     shown++;
                 }
                 if (shown == 0) {

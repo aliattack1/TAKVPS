@@ -68,7 +68,7 @@ public class ServicesWidget extends BaseWidget {
             for (int i = 0; i < 4; i++) {
                 String text = "";
                 if (i < failed.size()) {
-                    text = "✗ " + failed.get(i)[0] + "  ·  ⟳ restart";
+                    text = "○ " + failed.get(i)[0];
                 } else if (i == 0 && failed.isEmpty()) {
                     text = ctx.getString(R.string.widget_svc_none_failed);
                 }

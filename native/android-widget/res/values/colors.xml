@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget color tokens (v4). Palettes stay in Java (Palette.java) for the
+     per-widget theming; these are the layout-side defaults + dot colors so
+     RemoteViews never hardcodes a hex that a theme should decide. -->
+<resources>
+    <!-- text hierarchy (light theme) -->
+    <color name="widget_text_primary">#1F2937</color>
+    <color name="widget_text_secondary">#6B7280</color>
+    <!-- surfaces -->
+    <color name="widget_surface_track">#E5E7EB</color>
+</resources>
