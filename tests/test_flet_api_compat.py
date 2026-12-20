@@ -152,3 +152,29 @@ def test_page_constructs_without_crash(mod_name):
     # Most pages read these; MagicMock absorbs the rest.
     view = fn(ctx)
     assert view is not None
+
+
+# ---------------------------------------------------------------------------
+# 4. pyproject [tool.flet.android].proguard_rules: the widget SSH lifeline
+# ---------------------------------------------------------------------------
+def test_pyproject_has_widget_proguard_rules():
+    """v2.2 regression guard: the Flutter Gradle plugin force-enables R8 on
+    release builds and only keeps what proguard-rules.pro says (flet renders
+    it from this key). JSch + eddsa load their crypto backends reflectively
+    (Class.forName on names from the config table), so without -keep rules
+    R8 strips com.jcraft.jsch.jce.*, bc.*, and all of net.i2p.crypto.eddsa
+    → every widget dies with ClassNotFoundException jce.Random on release
+    builds while debug builds (and the app's asyncssh) work fine.
+    A cheap test here fails the CI test job in ~seconds instead of shipping
+    a broken signed APK."""
+    import tomllib
+    doc = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    android = doc.get("tool", {}).get("flet", {}).get("android", {})
+    rules = android.get("proguard_rules")
+    assert isinstance(rules, list) and rules, "proguard_rules missing from [tool.flet.android]"
+    joined = "\n".join(rules)
+    # -keep (NOT -keepnames): names alone still let R8 remove the classes.
+    for pkg in ("com.jcraft.jsch.**", "net.i2p.crypto.eddsa.**", "dev.takvps.takvps.**"):
+        assert pkg in joined, f"no keep rule for {pkg}"
+        line = next(r for r in rules if pkg in r)
+        assert line.startswith("-keep"), f"{pkg} rule must be -keep, got: {line}"

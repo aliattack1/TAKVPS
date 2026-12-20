@@ -33,6 +33,13 @@ def main() -> int:
         out = Path(td) / "rendered"
         out.mkdir()
         from collections import OrderedDict
+        # Reproduce get_android_proguard_rules() from flet-cli 1.1.4: its
+        # two default keep lines + [tool.flet.android].proguard_rules from
+        # pyproject.toml (what the real `flet build apk` passes here).
+        import tomllib
+        _rules = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["flet"]["android"]["proguard_rules"]
+        _pg_rules = ["-keep class com.flet.serious_python_android.** { *; }",
+                     "-keepnames class * { *; }"] + list(_rules)
         opts = OrderedDict([
             ("android_activity", {"intent_filters": []}),
             ("android_application_attributes", {}),
@@ -44,7 +51,7 @@ def main() -> int:
             ("android_legacy_packaging", False),
             ("android_meta_data", {}),
             ("android_permissions", {}),
-            ("android_proguard_rules", ""),
+            ("android_proguard_rules", _pg_rules),
             ("android_providers", {}),
             ("android_queries", {"packages": [], "intents": [], "providers": []}),
             ("android_receivers", {}),
@@ -98,6 +105,16 @@ def main() -> int:
         # gradle carries the libs fileTree
         gradle = (rendered / "android/app/build.gradle.kts").read_text()
         assert "takvps-widget-libs" in gradle and "libs" in gradle
+        # proguard keep rules render through (v2.2: without them R8 strips
+        # JSch's reflection-loaded crypto → ClassNotFoundException
+        # com.jcraft.jsch.jce.Random in every widget on release builds)
+        import tomllib
+        rules = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["flet"]["android"]["proguard_rules"]
+        assert (rendered / "android/app/proguard-rules.pro").is_file(), "proguard-rules.pro missing!"
+        pg = (rendered / "android/app/proguard-rules.pro").read_text()
+        for rule in rules:
+            assert rule in pg, f"proguard rule missing from rendered file: {rule}"
+        assert "-keepnames class * { *; }" in pg, "flet defaults should precede our rules"
         print("E2E OK: real template renders with all 7 widgets intact")
     return 0
 

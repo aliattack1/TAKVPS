@@ -23,3 +23,32 @@ product = "takvps"
 # See: https://developer.android.com/about/dashboards
 min_sdk_version = 24
 target_sdk_version = 34
+
+# R8 keep rules for the SSH home-screen widgets (v2.2).
+#
+# The Flutter Gradle plugin force-enables R8 minify + resource shrinking on
+# release builds (FlutterPlugin.kt: shouldShrinkResources() defaults true),
+# and it automatically wires this file's rendered output — android/app/
+# proguard-rules.pro — into the release buildType. flet-cli renders the file
+# from this list (get_android_proguard_rules), AFTER its own defaults; those
+# defaults are only `-keepnames`, which keeps NAMES but still lets R8 REMOVE
+# classes nothing references statically.
+#
+# That is exactly what bit us: JSch loads its crypto backends by NAME via
+# Class.forName from its config table (com.jcraft.jsch.jce.Random, the
+# ciphers, the KEX handlers, bc.*, and all of net.i2p.crypto.eddsa for
+# Ed25519 keys). No static reference anywhere → R8 stripped 264 of the 328
+# jsch classes → every widget failed with
+#   ClassNotFoundException: com.jcraft.jsch.jce.Random
+# while the app itself (asyncssh, pure Python, unminified) connected fine.
+#
+# -keep (not -keepnames) also prevents REMOVAL; allowshrinking/allowobfuscation
+# keep the APK small since these classes are still dead-code-eliminable
+# inside their own bodies. dev.takvps.takvps is kept whole because the
+# widget receivers are instantiated by the Android platform (manifest), and
+# their helper classes are reached only reflectively from RemoteViews.
+proguard_rules = [
+  "-keep,allowshrinking,allowobfuscation class com.jcraft.jsch.** { *; }",
+  "-keep,allowshrinking,allowobfuscation class net.i2p.crypto.eddsa.** { *; }",
+  "-keep,allowshrinking,allowobfuscation class dev.takvps.takvps.** { *; }",
+]
