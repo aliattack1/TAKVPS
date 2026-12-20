@@ -98,14 +98,14 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           flet build apk --verbose --yes \
-            --target-platform android-arm64 \
+            --arch arm64-v8a \
             --build-number ${{ github.run_number }} \
             --android-signing-key-store "$HOME/takvps.keystore" \
             --android-signing-key-store-password "$KEYSTORE_PASSWORD" \
             --android-signing-key-alias "$KEY_ALIAS" \
             --android-signing-key-password "$KEY_PASSWORD" \
             --flutter-build-args=--android-skip-build-dependency-validation
-        # --target-platform android-arm64: arm64-v8a ONLY. This was
+        # --arch arm64-v8a: arm64-v8a ONLY. This was
         # configured in the old release.yml and got lost when the workflows
         # were replaced — restoring it cuts the APK from ~180 MB to ~65 MB
         # (drops the armeabi-v7a + x86_64 copies of Flutter/Python/crypto,
