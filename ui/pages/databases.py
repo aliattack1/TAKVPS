@@ -243,14 +243,14 @@ class DatabasesView:
     async def structure(self) -> None:
         res = await self.q(D.sql_describe(self.engine, self.db, self.table), self.db if self.engine != "sqlite" else "")
         self.page.show_dialog(ft.AlertDialog(title=ft.Text(self.table), scrollable=True,
-                                             content=ft.Container(width=min(380, (page.width or 400) - 32), content=result_grid(res, self._t)),
+                                             content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=result_grid(res, self._t)),
                                              actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 
     async def redis_key(self, key: str) -> None:
         t = await self.qr(["TYPE", key], 5)
         r = await self.qr(D.redis_inspect_args(key, t.text.strip()), 100)
         self.page.show_dialog(ft.AlertDialog(title=ft.Text(key, no_wrap=True), scrollable=True,
-                                             content=ft.Container(width=min(380, (page.width or 400) - 32), content=ft.Column([
+                                             content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Column([
                                                  ft.Text(self._t("type: {t}").format(t=t.text.strip()), size=11, opacity=0.7), result_grid(r, self._t)], tight=True)),
                                              actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 

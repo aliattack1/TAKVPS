@@ -3862,7 +3862,7 @@ TRANSLATIONS = {
     "Unreachable": "غیرقابل دسترسی",
     "Idle.": "بی‌کار.",
     "Run on fleet…": "اجرای روی ناوگان…",
-    "Check all": "بررسی همه",
+    "Check all": "انتخاب همه",
     "A quick read-only check of every saved server. CPU is load average ÷ cores. "
     "Use ▶ to run a command or snippet across all of them at once.": "بررسی سریع فقط‌خواندنی از هر سرور ذخیره‌شده. "
     "CPU = میانگین بار ÷ هسته‌ها. برای اجرای یک دستور یا اسنیپت روی همه‌ آنها، از ▶ استفاده کنید.",

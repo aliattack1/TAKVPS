@@ -8,7 +8,7 @@ import flet as ft
 from core.fmt import time_ago
 from services.i18n import translate
 from .. import theme
-from ..components.common import confirm, loading_row, risk_badge
+from ..components.common import confirm, loading_row, risk_badge, toast
 from ..context import AppContext
 
 FILTERS = [("all", "All"), ("ai", "AI"), ("user", "You"), ("snippet", "Commands"), ("other", "Other")]

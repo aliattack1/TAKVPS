@@ -277,7 +277,7 @@ class FleetView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text(_t("Run on fleet")), modal=True,
-            content=ft.Container(width=440, height=min(420, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=440, height=min(420, (self.page.height or 600) - 200), content=col),
             actions=[ft.TextButton(_t("Cancel"), on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
 
@@ -425,7 +425,7 @@ class FleetView:
                           risk_badge(rk.level, self._lang),
                           ft.Text(_t("sudo") if sudo else "", size=11, opacity=0.7)]),
             modal=True,
-            content=ft.Container(width=480, height=min(420, (page.height or 600) - 200), content=ft.Column([
+            content=ft.Container(width=480, height=min(420, (self.page.height or 600) - 200), content=ft.Column([
                 ft.Text(f"$ {command[:120]}", font_family="monospace", size=11, opacity=0.7,
                          no_wrap=True, selectable=True),
                 self.fleet_status,
@@ -455,6 +455,7 @@ class FleetView:
 
     def _render_fleet_rows(self) -> None:
         """Rebuild the per-server rows in the live dialog. Called from the runner's tick."""
+        _t = self._t
         rows: list[ft.Control] = []
         for r in order_for_display(self.fleet_runs):
             color = _STATE_COLOR.get(r.state, ft.Colors.ON_SURFACE_VARIANT)

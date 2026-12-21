@@ -106,8 +106,16 @@ final class Ssh {
      *  output — used to feed `sudo -S` its password, exactly like
      *  core/ssh_client.py. */
     static Result exec(Server s, String cmd, int timeoutMs, String stdin) {
+        Session sess = null;
         try {
-            Session sess = session(s);
+            sess = session(s);
+            // Bound SOCKET reads too: the deadline check below only runs
+            // BETWEEN reads, but in.read(b,0,1) on a silent channel blocks
+            // INDEFINITELY without a socket timeout. JSch's Session.setTimeout
+            // sets the underlying socket SO_TIMEOUT, turning a wedged read
+            // into an InterruptedIOException we can catch. 5s slices keep
+            // interactive streams (log tails) flowing while still bounded.
+            sess.setTimeout(Math.max(1000, Math.min(timeoutMs, 5000)));
             ChannelExec ch = (ChannelExec) sess.openChannel("exec");
             ch.setCommand(cmd);
             ch.setInputStream(null);
@@ -126,8 +134,37 @@ final class Ssh {
             byte[] b = new byte[4096];
             // Canonical JSch exec loop: read() BLOCKS until data or EOF, so
             // no sleep-polling, no double reads, no missed tail.
+            // DEADLINE: ch.connect(timeoutMs) bounds only the channel SETUP;
+            // a wedged remote (channel open, no data, never closes — e.g.
+            // sudo waiting on a tty, a fork bomb, netfilter drop) would
+            // block the single widget HandlerThread forever, freezing every
+            // widget at once. Read at most timeoutMs total, then force-close.
+            long deadline = System.currentTimeMillis() + timeoutMs;
             while (!ch.isClosed() || in.available() > 0) {
-                int n = in.read(b, 0, Math.max(1, Math.min(b.length, in.available() > 0 ? in.available() : 1)));
+                if (!ch.isClosed() && in.available() == 0
+                        && System.currentTimeMillis() >= deadline) {
+                    ch.disconnect();
+                    throw new java.io.InterruptedIOException(
+                            "exec timed out after " + timeoutMs + " ms (no close, no data)");
+                }
+                int n;
+                try {
+                    n = in.read(b, 0, Math.max(1,
+                            Math.min(b.length, in.available() > 0 ? in.available() : 1)));
+                } catch (java.io.InterruptedIOException slice) {
+                    // SO_TIMEOUT slice fired: re-check the deadline (top of
+                    // loop) instead of treating it as a hard failure — a slow
+                    // but alive stream keeps going until the deadline.
+                    if (ch.isClosed() && in.available() == 0) {
+                        break;
+                    }
+                    if (System.currentTimeMillis() >= deadline) {
+                        ch.disconnect();
+                        throw new java.io.InterruptedIOException(
+                                "exec timed out after " + timeoutMs + " ms (socket idle)");
+                    }
+                    continue;
+                }
                 if (n > 0) {
                     out.write(b, 0, n);
                 } else if (n < 0) {
@@ -136,6 +173,9 @@ final class Ssh {
             }
             int exit = ch.getExitStatus() == -1 ? 1 : ch.getExitStatus();
             ch.disconnect();
+            // Restore the idle socket timeout for the cached session so a
+            // later long-running exec isn't clipped by this one's slice.
+            sess.setTimeout(0);
             return new Result(exit, out.toString("UTF-8"), err.toString("UTF-8"), null);
         } catch (Exception e) {
             drop(s.id);

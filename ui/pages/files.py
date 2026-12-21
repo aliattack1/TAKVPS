@@ -647,7 +647,7 @@ class FileBrowser:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text(self._t("Recycle Bin")), modal=True,
-            content=ft.Container(width=460, height=min(420, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=460, height=min(420, (self.page.height or 600) - 200), content=col),
             actions=actions)
         self.page.show_dialog(dlg)
 

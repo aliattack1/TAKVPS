@@ -144,12 +144,12 @@ class K8sView:
             text = e.message
         self.page.show_dialog(ft.AlertDialog(
                         title=ft.Text(_t("Logs: {name}").format(name=pod.name)), modal=True, scrollable=True,
-            content=ft.Container(width=min(420, (page.width or 400) - 32), height=min(400, (page.height or 600) - 200), content=ft.Column([
+            content=ft.Container(width=min(420, (self.page.width or 400) - 32), height=min(400, (self.page.height or 600) - 200), content=ft.Column([
                 ft.Text(text, font_family="monospace", size=10, selectable=True, no_wrap=False),
             ], scroll=ft.ScrollMode.AUTO, tight=True)),
             actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 
-    def _exec(self, pod: K8s.K8sPod) -> None:
+    def _exec(self, pod: K8S.K8sPod) -> None:
         """Open a terminal and exec into the pod."""
         _t = self._t
         cmd = K8S.exec_command(pod.name, pod.namespace, "/bin/sh")

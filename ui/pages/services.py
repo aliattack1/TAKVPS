@@ -192,7 +192,7 @@ class ServicesView:
         _t = self._t
         self.page.show_dialog(ft.AlertDialog(
                         title=ft.Text(title, no_wrap=True), scrollable=True,
-            content=ft.Container(width=min(380, (page.width or 400) - 32), content=ft.Text(body, font_family="monospace", size=11, selectable=True)),
+            content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Text(body, font_family="monospace", size=11, selectable=True)),
             actions=(actions or []) + [ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 
     async def status(self, u: SD.Unit) -> None:

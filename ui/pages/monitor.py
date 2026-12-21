@@ -217,7 +217,10 @@ class MonitorView:
             self.custom_col.visible = True
             self.custom_col.controls = []
             for name, val in m.custom.items():
-                sp = LineChartSpark(kind="custom", enabled=use_lines)
+                # read the pref per tick (not the __init__ snapshot) so a
+                # Settings change applies on the next refresh without a rebuild
+                sp = LineChartSpark(kind="custom",
+                        enabled=bool(self.ctx.store.data.monitor_line_charts))
                 series = list(h.get(name, []))
                 sp.set(series, None, ft.Colors.PRIMARY)
                 val_txt = ft.Text(f"{val:.0f}" if val is not None else "—", size=12)

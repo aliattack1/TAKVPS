@@ -138,7 +138,7 @@ class PackagesView:
             return
         self.page.show_dialog(ft.AlertDialog(
                         title=ft.Text(_t("{name} · changelog").format(name=name)), scrollable=True,
-            content=ft.Container(width=min(380, (page.width or 400) - 32), content=ft.Text(out or _t("No changelog available."),
+            content=ft.Container(width=min(380, (self.page.width or 400) - 32), content=ft.Text(out or _t("No changelog available."),
                                                             font_family="monospace", size=11, selectable=True)),
             actions=[ft.TextButton(_t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 

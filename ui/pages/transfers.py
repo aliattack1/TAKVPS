@@ -25,7 +25,7 @@ class TransfersView:
         self._t = lambda s: translate(s, self._lang)  # noqa: E731
         self._picker = None
         self.col = ft.ListView(spacing=8, expand=True)
-        self.control = ft.Container(width=340, height=min(420, (page.height or 600) - 200), content=self.col)
+        self.control = ft.Container(width=340, height=min(420, (self.page.height or 600) - 200), content=self.col)
         self.refresh(update=False)
 
     def refresh(self, update: bool = True) -> None:

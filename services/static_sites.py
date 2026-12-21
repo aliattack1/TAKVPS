@@ -233,6 +233,21 @@ GENERATORS: list[SiteGenerator] = [
 # Deploy pipeline (one big command, run in a runsheet)
 # ---------------------------------------------------------------------------
 
+def _safe_slug(name: str) -> str:
+    """Site names become filesystem paths under /opt and /var/www and are
+    interpolated into shell commands (rm -rf ...). Accept only slugs:
+    letters, digits, dash, underscore, dot — nothing that can escape the
+    path or the command line."""
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name or ""):
+        raise ValueError(
+            f"invalid site name {name!r}: use letters, digits, '.', '_' or '-' "
+            "(must start with a letter or digit)")
+    if ".." in name:
+        raise ValueError(f"invalid site name {name!r}: '..' is not allowed")
+    return name
+
+
 def _deploy_app_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch: str,
                       domain: str, use_caddy: bool = True) -> list[Step]:
     """Deploy a long-running Python app (Django) from a git repo.
@@ -243,6 +258,7 @@ def _deploy_app_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch:
     collectstatic tolerate failure (not every repo uses manage.py / the
     default wsgi module) so the install completes even for atypical layouts.
     """
+    site_name = _safe_slug(site_name)
     path = f"{ROOT}/{site_name}"
     src = f"{path}/src"
     venv = f"{path}/venv"
@@ -316,6 +332,7 @@ def deploy_steps(site_name: str, gen: SiteGenerator, repo_url: str, branch: str,
     """
     if gen.kind == "app":
         return _deploy_app_steps(site_name, gen, repo_url, branch, domain, use_caddy)
+    site_name = _safe_slug(site_name)
     path = f"{ROOT}/{site_name}"
     src = f"{path}/src"
     output = f"{src}/{gen.output_dir}"

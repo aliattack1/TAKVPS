@@ -344,7 +344,7 @@ class TerminalController:
         self.page.show_dialog(ft.AlertDialog(
             scrollable=True,
             title=ft.Text(f"{self._t('Command history')} ({len(self.cmd_history)})"), modal=True,
-            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(350, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(350, (self.page.height or 600) - 200), content=col),
             actions=[ft.TextButton(self._t("Clear history"), on_click=lambda _: (setattr(self, "cmd_history", []), setattr(self, "cmd_history_idx", -1), self.page.pop_dialog())),
                      ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())]))
 
@@ -964,7 +964,7 @@ class TerminalView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text(self._t("Persistent sessions (tmux)")), modal=True,
-            content=ft.Container(width=420, height=min(400, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=420, height=min(400, (self.page.height or 600) - 200), content=col),
             actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
 
@@ -1134,7 +1134,7 @@ class TerminalView:
         dlg = ft.AlertDialog(
             scrollable=True,
             title=ft.Text(self._t("Copy terminal output")), modal=True,
-            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(450, (page.height or 600) - 200), content=col),
+            content=ft.Container(width=min(400, (self.page.width or 400) - 32), height=min(450, (self.page.height or 600) - 200), content=col),
             actions=[ft.TextButton(self._t("Close"), on_click=lambda _: self.page.pop_dialog())])
         self.page.show_dialog(dlg)
         # Initial preview update
