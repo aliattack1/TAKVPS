@@ -96,7 +96,14 @@ def test_tree_patcher_full(tmp_path, capsys):
     sys.argv = ["patch_android_widget.py", str(android)]
     paw.main()
     out = capsys.readouterr().out
-    assert "31 java files" in out
+    # java file count is dynamic (new widget kinds ship with the family);
+    # pin it to the actual source tree instead of a magic number.
+    n_java = len(list((SRC / "java").rglob("*.java"))) - 1  # minus test main
+    assert f"{n_java} java files" in out
+    assert (android / "app/src/main/java/dev/takvps/takvps/"
+            "FleetTileService.java").is_file(), "tile service ships"
+    assert (android / "app/src/main/java/dev/takvps/takvps/"
+            "WidgetActions.java").is_file(), "action helper ships"
     assert "2 lib jars" in out
     man = (android / "app/src/main/AndroidManifest.xml").read_text()
     for cls in WIDGET_CLASSES:

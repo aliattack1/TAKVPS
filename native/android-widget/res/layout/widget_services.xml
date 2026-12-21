@@ -91,6 +91,57 @@
         android:maxLines="1"
         android:ellipsize="end" />
 
+
+    <!-- v5: interactive restart switches (API 31+; text rows remain for
+         older devices — ServicesWidget hides these via render logic). -->
+    <Switch
+        android:id="@+id/svc_switch0"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="@dimen/widget_gap"
+        android:gravity="center_vertical"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text_primary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:checked="false" />
+    <Switch
+        android:id="@+id/svc_switch1"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text_primary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:checked="false" />
+    <Switch
+        android:id="@+id/svc_switch2"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text_primary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:checked="false" />
+    <Switch
+        android:id="@+id/svc_switch3"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text_primary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:checked="false" />
     <!-- footer: meta line, 11sp secondary -->
     <TextView
         android:id="@+id/svc_hint"

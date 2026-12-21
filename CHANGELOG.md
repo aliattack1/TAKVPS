@@ -288,6 +288,62 @@ Persian translations (ZWNJ) added for every new user-facing string. Full suite:
   `versionCode` exceeds all prior uploads. (Signed APK verified: was
   `versionName 1.7.0 / versionCode 1`; next build → `versionCode 31`.)
 
+## [Unreleased] — v5 feature wave
+
+### New: Android widgets (native)
+- **Interactive switches** (API 31+): Services widget rows and the Firewall
+  UFW toggle are real RemoteViews compound buttons; the check state commits
+  only after the command succeeds (two-tap armed like before).
+- **"System" theme**: fifth widget theme resolved from the launcher's night
+  mode at render time (falls back to dark pre-Android-12).
+- **Predictive widgets**: CPU/RAM trend arrows (least-squares over the
+  existing history ring buffers) + "disk full in ~Nd" extrapolation and a
+  cert-expiry countdown line (Certs widget).
+- **Quick-settings tile** (`FleetTileService`): fleet rollup in the shade —
+  ACTIVE all-healthy / INACTIVE with counts; tap refreshes.
+- **Widget undo**: destructive taps (restart, ufw toggle, kill-when-unit)
+  offer a 30-second one-tap Undo row.
+
+### New: app features
+- **Scheduled digests** (#7): daily/weekly server report to the existing
+  notifier channels, catch-up-on-wake scheduling, "Send now" button.
+- **Traffic budgets** (#8): per-connection monthly quota (GB) with 80/95%
+  warnings, overage-date projection, monitor-driven sampling, digest lines.
+- **Config drift detection** (#9): one-SSH-pass fingerprint (sudoers, sshd -T,
+  cron, listening ports, enabled units, security pkgs) + baseline store +
+  "Check for changes" on the Profiles page with an accept-as-new-baseline flow.
+- **Uptime accounting** (#10): JSONL probe history (fleet probe hook),
+  30-day uptime % on fleet tiles and on the generated status page.
+- **Editor undo/redo** (#16): per-tab stacks with burst coalescing.
+- **Diff against backup** (#18): Files row menu → newest matching archive
+  member extracted via `tar -xzOf`, unified-diff dialog.
+- **Biometric app lock** (#23): `BiometricUnlockActivity` (platform
+  confirm-credential dialog) + marker-file bridge; fingerprint button on
+  the lock screen with PIN fallback. Desktop: unchanged PIN flow.
+- **Compliance report** (#24): one-SSH-pass collector + standalone printable
+  HTML (hardening statuses, certs, firewall, failed units, audit-chain
+  verification) exported from the Hardening page.
+- **Session recording** (#25): terminal commands (text only, never output)
+  append into the tamper-evident activity chain.
+- **First-run tour** (#26): four cards, once, skippable.
+- **Living demo data** (#28): seeded random walk (per-minute deterministic)
+  for monitor/sysinfo/log-tail values on the demo server.
+- **Lock-screen search** (#29): "Unlock & search" opens the command palette
+  immediately after PIN/biometric unlock.
+
+### Already present (verified, not duplicated)
+- Folder drag-and-drop upload (#15) and bulk selection in Files (#17) were
+  already implemented in the current tree; per-page help texts (#27) exist
+  in `ui/page_help.py` and render behind the topbar Help button.
+
+### Tests
+- New `tests/test_v5_features.py` (15 tests) covering digests, traffic
+  budgets, drift, uptime history, compliance HTML, biometric marker logic,
+  editor undo/redo and the Java `Trend` math on the JVM.
+- JVM harness javac discovery updated for the sandbox JDK path; harness
+  excludes Android-only sources added in this wave.
+- Suite: **1013 passed** (970 at the start of this wave).
+
 ## [1.7.0] — 2026-12-02
 
 ### Added — 6 new tool categories

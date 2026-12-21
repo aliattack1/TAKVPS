@@ -58,6 +58,20 @@
         android:maxLines="3"
         android:ellipsize="end" />
 
+
+    <!-- v5: interactive UFW enable/disable switch (API 31+ only; hidden
+         on older devices by render logic — text state remains). -->
+    <Switch
+        android:id="@+id/fw_switch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/widget_gap_tight"
+        android:gravity="center_vertical"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text_primary"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:checked="false" />
     <!-- footer: meta line, 11sp secondary -->
     <TextView
         android:id="@+id/fw_stamp"

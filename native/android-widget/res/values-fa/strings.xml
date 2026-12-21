@@ -141,4 +141,34 @@
     <string name="widget_label_ram">حافظه </string>
     <string name="widget_label_swap">سوئپ </string>
     <string name="widget_label_disk">دیسک </string>
+
+    <!-- v5: interactive switches + tile + undo (idea #1/#4/#5) — fa -->
+    <string name="widget_svc_switch_on">روشن</string>
+    <string name="widget_svc_switch_off">خاموش</string>
+    <string name="widget_svc_switch_label">راه‌اندازی دوبارهٔ %1$s</string>
+    <string name="widget_fw_switch_label">UFW</string>
+    <string name="widget_fw_enable">فعال‌سازی</string>
+    <string name="widget_fw_disable">غیرفعال‌سازی</string>
+    <string name="widget_fw_toggled">UFW %1$s شد</string>
+    <string name="widget_tile_label">ناوگان TAKVPS</string>
+    <string name="widget_tile_desc_ok">همهٔ سرورها سالم</string>
+    <string name="widget_tile_desc_warn">هشدار روی %1$d سرور</string>
+    <string name="widget_tile_desc_crit">قطع: %1$s</string>
+    <string name="widget_tile_none">سروری تنظیم نشده</string>
+    <string name="widget_undo_hint">واگردانی %1$s؟</string>
+    <string name="widget_undo_done">%1$s واگردانی شد</string>
+    <string name="widget_undo_failed">واگردانی %1$s ناموفق</string>
+    <string name="widget_undo_start_cmd">systemctl start %1$s</string>
+    <string name="widget_undo_stop_cmd">systemctl stop %1$s</string>
+    <string name="widget_trend_up">▲</string>
+    <string name="widget_trend_down">▼</string>
+    <string name="widget_trend_flat">–</string>
+    <string name="widget_trend_cpu">پردازنده %1$s %2$s%%</string>
+    <string name="widget_trend_ram">حافظه %1$s %2$s%%</string>
+    <string name="widget_trend_disk">دیسک %1$s %2$s%%</string>
+    <string name="widget_pred_disk_full">تا ~%1$d روز دیگر پر می‌شود</string>
+    <string name="widget_pred_disk_steady">روند دیسک ثابت</string>
+    <string name="widget_pred_cert_days">%1$s روز تا انقضا</string>
+    <string name="widget_theme_system">سیستم</string>
+    <string name="widget_fw_toggle_failed">ufw %1$s ناموفق</string>
 </resources>

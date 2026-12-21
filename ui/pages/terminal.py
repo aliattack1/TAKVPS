@@ -288,6 +288,12 @@ class TerminalController:
                 if ln != "$" and not ln.endswith("#") and ln != ">" and \
                    (not self.cmd_history or ln != self.cmd_history[-1]):
                     self.cmd_history.append(ln)
+                    # v5 (#25): session recording into the audit chain —
+                    # command text only (never output; it may hold secrets).
+                    try:
+                        self.ctx.log_action(ln, None, "terminal")
+                    except Exception:  # noqa: BLE001
+                        pass
                 break
         # Cap history at 100 entries.
         if len(self.cmd_history) > 100:

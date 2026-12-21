@@ -45,7 +45,18 @@ final class Palette {
     }
 
     static Palette of(Context ctx, int id) {
-        return new Palette(WidgetPrefs.loadTheme(ctx, id), WidgetPrefs.loadAccent(ctx, id));
+        int stored = WidgetPrefs.loadTheme(ctx, id);
+        // v5 (#2): "system" resolves to dark or light from the launcher's
+        // night mode AT RENDER TIME — the resolution the stub promised.
+        // A11- has no day/night launcher concept, falls back to dark.
+        int themeIdx = stored == WidgetPrefs.THEME_SYSTEM
+                ? (isNight(ctx) ? 0 : 1) : stored;
+        return new Palette(themeIdx, WidgetPrefs.loadAccent(ctx, id));
+    }
+
+    /** Effective theme AFTER system resolution (never "system" itself). */
+    static int effective(Context ctx, int storedIdx) {
+        return storedIdx == WidgetPrefs.THEME_SYSTEM ? (isNight(ctx) ? 0 : 1) : storedIdx;
     }
 
     // ---- background resources (one rounded shape per theme) ----

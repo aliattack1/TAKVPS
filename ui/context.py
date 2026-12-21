@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import shlex
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -107,7 +108,11 @@ class AppContext:
         self.page_hooks: dict[str, Callable[[str], None]] = {}   # called with the visible page key
         self.chat = None                                   # set by the shell
         self.open_chat: Callable[..., None] = lambda prefill=None: None
-        self.save_snippet: Callable[[str], None] = lambda cmd: None       # set by the shell
+        self.save_snippet: Callable[[str], None] = lambda cmd: None  # set by the shell
+        # traffic budgets (#8): per-connection (ts, cumulative rx bytes) samples
+        # and threshold crossings already alerted this session.
+        self._traffic_samples: dict[str, list[tuple[float, int]]] = {}
+        self._traffic_alerted: set[str] = set()
         self.files_state = FilesState()
         self.transfers = TransferQueue(self.ssh, page.run_task, self._transfers_changed)
         self.transfers_view = None
@@ -158,6 +163,8 @@ class AppContext:
     def _monitor_update(self, m) -> None:
         if self.monitor_view:
             self.monitor_view.apply(m)
+        # v5 (#8): feed the traffic-budget integrator on every successful poll.
+        self.note_traffic_sample()
 
     def _monitor_error(self, msg: str) -> None:
         if self.monitor_view:
@@ -197,6 +204,130 @@ class AppContext:
 
     def sync_alerts(self) -> None:
         self.alerts.set_active(bool(self.store.data.alerts_enabled))
+
+    # ---------- v5 (#7): scheduled digests ----------
+
+    async def collect_digest_servers(self) -> list:
+        """Build the per-server digest inputs. Uses the ACTIVE connection's
+        live metrics when connected; falls back to the fleet cache (last
+        multi-server probe) so a digest can still go out about the fleet."""
+        from services.digests import ServerDigest
+        out: list[ServerDigest] = []
+        s = self.store.data
+        try:
+            if self.active is not None and self.monitor.last is not None:
+                m = self.monitor.last
+                out.append(ServerDigest(
+                    name=self.active.name or self.active.host,
+                    load=f"{m.load:.2f}" if m.load is not None else None,
+                    disk_pct=max((d.pct for d in m.mounts), default=None),
+                    failed_units=0,
+                    certs_min_days=None,
+                ))
+            for pid, fs in (self.fleet or {}).items():
+                # fleet cache: FleetStatus keyed by profile id — map back to a name
+                prof = self.conns.get(pid)
+                out.append(ServerDigest(
+                    name=(prof.name or prof.host) if prof else pid,
+                    load=f"{fs.load1:.2f}" if getattr(fs, "load1", None) else None,
+                    disk_pct=getattr(fs, "disk_pct", None),
+                    failed_units=int(getattr(fs, "failed", 0) or 0),
+                    reboot_needed=bool(getattr(fs, "reboot", False)),
+                ))
+        except Exception:  # noqa: BLE001
+            pass
+        # traffic budgets (#8) for every configured quota
+        try:
+            seen: set[str] = set()
+            for d in out:
+                seen.add(d.name)
+            for cid, quota_gb in (s.traffic_budgets or {}).items():
+                if not quota_gb or quota_gb <= 0:
+                    continue
+                st = self.traffic_budget_state(cid, quota_gb)
+                if st is None:
+                    continue
+                prof = self.conns.get(cid)
+                name = (prof.name or prof.host) if prof else cid
+                if name in seen:
+                    for d in out:
+                        if d.name == name:
+                            d.traffic_used_gb = st.used_gb
+                            d.traffic_quota_gb = st.quota_gb
+                            break
+                else:
+                    out.append(ServerDigest(
+                        name=name,
+                        traffic_used_gb=st.used_gb, traffic_quota_gb=st.quota_gb))
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    def traffic_budget_state(self, conn_id: str, quota_gb: float):
+        """Evaluate one connection's traffic budget from its sample history."""
+        from services import traffic_budgets as tb
+        samples = self._traffic_samples.get(conn_id, [])
+        if len(samples) < 2:
+            return None
+        used = tb.month_usage(samples)
+        rate = tb.daily_rate(samples)
+        return tb.evaluate(used, quota_gb, daily_rate_gb=rate)
+
+    def note_traffic_sample(self) -> None:
+        """Called from the monitor update path: append (ts, cumulative rx)
+        for the active connection. Kept in-memory, capped at 2000 samples."""
+        try:
+            if self.active is None:
+                return
+            snap = self.monitor.prev  # Snapshot: .net = iface -> (rx, tx) bytes
+            if snap is None:
+                return
+            total_rx = sum(v[0] for v in snap.net.values())
+            cid = self.active.id
+            lst = self._traffic_samples.setdefault(cid, [])
+            if lst and lst[-1][1] == total_rx:
+                return                      # unchanged counter, skip
+            lst.append((time.time(), total_rx))
+            del lst[:-2000]
+            # fire a toast + channel alert when crossing warn/crit thresholds
+            quota = (self.store.data.traffic_budgets or {}).get(cid)
+            if quota and quota > 0:
+                st = self.traffic_budget_state(cid, quota)
+                if st is not None and st.level in ("warn", "crit", "over"):
+                    key = f"traffic:{cid}:{st.level}"
+                    if key not in self._traffic_alerted:
+                        self._traffic_alerted.add(key)
+                        from services.i18n import translate
+                        lang = self.store.data.language
+                        from services import traffic_budgets as tb
+                        msg = tb.warning_text(st, self.active.name or cid, lang)
+                        self.notify(translate("Traffic budget", lang), msg)
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def maybe_send_due_digest(self) -> None:
+        """Boot-time hook: if the configured digest is due (phone slept through
+        the hour), build + send it now."""
+        try:
+            s = self.store.data
+            if s.digest_period not in ("daily", "weekly"):
+                return
+            if not s.alert_channels:
+                return
+            from services.digests import DigestScheduler
+            sched = DigestScheduler(s.digest_period, s.digest_last_sent or 0.0)
+            if not sched.maybe_due():
+                return
+            servers = await self.collect_digest_servers()
+            from services.digests import build_digest
+            d = build_digest(s.digest_period, servers)
+            from services import notifiers
+            chans = [notifiers.decrypt_config(c, self.vault) for c in s.alert_channels]
+            await notifiers.dispatch(d, chans)
+            s.digest_last_sent = time.time()
+            self.store.save()
+        except Exception:  # noqa: BLE001
+            pass
 
     async def safe_confirm(self, title: str, detail: str = "") -> bool:
         """Safe mode: ask before every write. Without Safe mode this is a no-op that returns True."""

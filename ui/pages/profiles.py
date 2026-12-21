@@ -28,8 +28,10 @@ class ProfilesView:
             ft.Row([
                 ft.FilledButton(self._t("Capture this server"), icon=ft.Icons.ADD_A_PHOTO,
                                 on_click=lambda _: self._capture()),
+                ft.OutlinedButton(self._t("Check for changes"), icon=ft.Icons.TRACK_CHANGES,
+                                  on_click=lambda _: self.page.run_task(self._drift_check)),
                 ft.IconButton(ft.Icons.REFRESH, tooltip=self._t("Refresh"), on_click=lambda _: self.render()),
-            ], spacing=8),
+            ], spacing=8, wrap=True),
             ft.Divider(),
             self.body,
         ])
@@ -123,6 +125,58 @@ class ProfilesView:
                 self.store.remove(p.name)
                 self.render()
         self.page.run_task(do)
+
+    # ------------------------------------------------------------------
+    # v5 (#9): config drift — re-capture the server's fingerprint and diff
+    # it against the stored baseline for this server.
+    # ------------------------------------------------------------------
+    async def _drift_check(self) -> None:
+        _t = self._t
+        if self.ctx.ssh.status.value != "connected" or not self.ctx.active:
+            toast(self.page, _t("Connect to a server first."), error=True)
+            return
+        from services import config_drift as CD
+        from storage.settings import data_dir
+        path = CD.store_path(data_dir())
+        baselines = CD.load_baselines(path)
+        server = self.ctx.active.name or self.ctx.active.host
+        r = await self.ctx.ssh.run(CD.CAPTURE_CMD, timeout=25)
+        if not r.stdout.strip():
+            toast(self.page, _t("Could not read the server's configuration."), error=True)
+            return
+        if server in baselines:
+            # diff the stored fingerprint against the live parse
+            base_fp = baselines[server].get("fingerprint", {})
+            cur_fp = CD.parse_capture(r.stdout)
+            entries = CD.diff(base_fp, cur_fp)
+            rep = CD.DriftReport(server=server, changed=bool(entries), entries=entries)
+            if rep.changed:
+                body = ft.Column([
+                    ft.Text(rep.summary(), weight=ft.FontWeight.W_600),
+                    ft.Container(
+                        border_radius=8, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, padding=10,
+                        content=ft.Text("\n".join(rep.lines()) or "—",
+                                        selectable=True, size=12,
+                                        no_wrap=False)),
+                ], tight=True, spacing=8, scroll=ft.ScrollMode.AUTO)
+
+                def accept(_e):
+                    CD.save_baseline(path, server, r.stdout)
+                    self.page.pop_dialog()
+                    toast(self.page, _t("New baseline stored."))
+                self.page.show_dialog(ft.AlertDialog(
+                    modal=True, title=ft.Text(_t("Configuration drift"), weight=ft.FontWeight.W_600),
+                    content=body,
+                    actions=[
+                        ft.TextButton(_t("Keep old baseline"), on_click=lambda _: self.page.pop_dialog()),
+                        ft.FilledButton(_t("Accept as new baseline"), on_click=accept),
+                    ]))
+                return
+            toast(self.page, rep.summary())
+        else:
+            # no baseline yet — store this fingerprint as the first one
+            CD.save_baseline(path, server, r.stdout)
+            toast(self.page, _t("Baseline captured for {s}. Next check will report changes.").format(s=server))
 
 
 def profiles_page(ctx: AppContext) -> ft.Control:

@@ -83,6 +83,15 @@ public class CertsWidget extends BaseWidget {
                         v.setTextColor(R.id.cert_hero,
                                 worst == Integer.MAX_VALUE || worst < 0 ? p.crit()
                                         : worst < 14 ? p.warn() : p.ok());
+                        // v5 (#3): renewal countdown line — the prediction a
+                        // cert widget exists for. Renewal due = <=30d.
+                        if (worst != Integer.MAX_VALUE) {
+                            v.setTextViewText(R.id.cert_stamp,
+                                    worst >= 0 ? ctx.getString(R.string.widget_pred_cert_days, Math.max(worst, 0))
+                                            : ctx.getString(R.string.widget_cert_expired));
+                            v.setTextColor(R.id.cert_stamp,
+                                    worst < 0 ? p.crit() : worst < 14 ? p.warn() : p.muted());
+                        }
                     }
                     Ui.stamp(ctx, id);
                     v.setTextViewText(R.id.cert_stamp, Ui.ago(ctx, System.currentTimeMillis()));

@@ -15,11 +15,14 @@ from services.runner import Step
 from services.service_installer import mkdir_cmd
 
 
-def generate_html(title: str, services: list[tuple[str, str]], updated: str = "") -> str:
+def generate_html(title: str, services: list[tuple[str, str]], updated: str = "",
+                  uptime_lines: list[str] | None = None) -> str:
     """Pure: build a responsive self-contained status page.
 
     `services` is a list of (name, state) where state is 'active' / anything
     else (treated as down).
+    `uptime_lines` (v5 #10): optional 30-day uptime lines rendered under the
+    service list — e.g. "example: 99.2% (30d, 213 probes)". None = hidden.
     """
     title = title or "Service status"
     updated = updated or time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
@@ -31,6 +34,13 @@ def generate_html(title: str, services: list[tuple[str, str]], updated: str = ""
         f'<span class="dot"></span><span class="name">{html.escape(n)}</span>'
         f'<span class="state">{html.escape(st)}</span></li>'
         for n, st in services)
+    uptime_html = ""
+    if uptime_lines:
+        ups = "\n".join(
+            f'<li class="uprow"><span class="uname">{html.escape(ln.split(":")[0])}</span>'
+            f'<span class="upct">{html.escape(ln.split(":", 1)[1].strip())}</span></li>'
+            for ln in uptime_lines)
+        uptime_html = (f'<h2>30-day uptime</h2><ul class="uptimes">{ups}</ul>')
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -54,6 +64,11 @@ def generate_html(title: str, services: list[tuple[str, str]], updated: str = ""
   .svc.down .dot {{background:var(--down);}}
   .name {{flex:1 1 auto;font-weight:500;word-break:break-word;}}
   .state {{color:var(--muted);font-size:13px;text-transform:capitalize;}}
+  h2 {{font-size:15px;margin:22px 0 10px;}}
+  .uptimes {{list-style:none;margin:0;padding:0;}}
+  .uprow {{display:flex;justify-content:space-between;gap:12px;background:var(--card);padding:10px 16px;border-radius:10px;margin-bottom:6px;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.04);}}
+  .uname {{font-weight:500;word-break:break-word;}}
+  .upct {{color:var(--muted);}}
 </style>
 </head>
 <body>
@@ -62,6 +77,7 @@ def generate_html(title: str, services: list[tuple[str, str]], updated: str = ""
     <div class="updated">Updated {html.escape(updated)}</div>
     <div class="banner {banner_class}">{html.escape(banner)}</div>
     <ul>{rows}</ul>
+    {uptime_html}
   </div>
 </body>
 </html>"""

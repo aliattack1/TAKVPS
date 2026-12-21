@@ -13,8 +13,9 @@ import android.content.SharedPreferences;
  * Ui.isNight(ctx) and stored as the effective theme instead).
  */
 final class WidgetPrefs {
-    static final String[] THEMES = {"dark", "light", "amoled", "midnight"};
+    static final String[] THEMES = {"dark", "light", "amoled", "midnight", "system"};
     static final int DEFAULT_THEME = 0;             // dark
+    static final int THEME_SYSTEM = 4;
 
     private WidgetPrefs() {
     }

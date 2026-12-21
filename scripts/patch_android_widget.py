@@ -87,7 +87,20 @@ MANIFEST_BLOCK = f"""\
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="dev.takvps.takvps.BiometricUnlockActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Dialog.Alert" />
 {RECEIVERS_XML}
+        <service
+            android:name="dev.takvps.takvps.FleetTileService"
+            android:label="@string/widget_tile_label"
+            android:icon="@android:drawable/ic_menu_manage"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- takvps-widget:end -->"""
 
 # Inserted before </manifest> with its own marker. NOT a plain
@@ -100,7 +113,11 @@ BOOT_PERM = (f'{BOOT_PERM_MARK}\n'
              '    <!-- Android 12+: exact alarms (the widgets\' self-scheduled\n'
              '         refresh) need this; on 13+ without it we fall back to\n'
              '         inexact alarms via the SecurityException path. -->\n'
-             '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />')
+             '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n'
+             '    <!-- v5 (#4): quick-settings tile service needs to see the tile.\n'
+             '         BIND_QUICK_SETTINGS_TILE is held by the system; declaring\n'
+             '         it on the service is the standard tile contract. -->\n'
+             '    <uses-permission android:name="android.permission.BIND_QUICK_SETTINGS_TILE" />')
 
 MARK_BEGIN = "<!-- takvps-widget:begin"
 MARK_END = "takvps-widget:end -->"

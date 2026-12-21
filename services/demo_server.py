@@ -64,3 +64,75 @@ DEMO_FILES = [
 def is_demo_profile(profile_id: str) -> bool:
     """True if this is the demo server."""
     return profile_id == DEMO_PROFILE["id"]
+
+
+# ---------------------------------------------------------------------------
+# v5 (#28): LIVING demo data — a seeded random walk so the canned numbers
+# move like a real server. Deterministic per (day, minute): repeated calls
+# within the same minute agree; across minutes the values drift.
+# ---------------------------------------------------------------------------
+
+def _day_seed(now=None) -> int:
+    import time as _t
+    now = now if now is not None else _t.time()
+    return int(now // 86400) * 2654435761 % (2 ** 31)
+
+
+def _bucket(now=None) -> int:
+    import time as _t
+    now = now if now is not None else _t.time()
+    return int(now // 60)          # one value per minute
+
+
+def _rnd(seed: int, i: int) -> float:
+    """Stable pseudo-random in [0,1): xorshift mix — no random module, so
+    the same (seed, i) always yields the same number (deterministic tests)."""
+    x = (seed * 31 + i * 2654435761) & 0xFFFFFFFF
+    x ^= x >> 13
+    x = (x * 0x5BD1E995) & 0xFFFFFFFF
+    x ^= x >> 15
+    return (x % 100000) / 100000.0
+
+
+def living_metrics(now=None) -> dict:
+    """Monitor-shaped live values: CPU/RAM/disk drift around the demo
+    baselines. CPU also gets a diurnal sine (busy daytime) so charts look
+    like a server with a daily rhythm."""
+    import math
+    seed, b = _day_seed(now), _bucket(now)
+    import time as _t
+    now = now if now is not None else _t.time()
+    hour = (now % 86400) / 3600.0
+    cpu = 18 + 14 * max(0.0, math.sin((hour - 7) / 24 * 2 * math.pi)) + _rnd(seed, b) * 9
+    ram = 41 + _rnd(seed, b + 7) * 6 + 3 * math.sin(hour / 24 * 2 * math.pi)
+    disk = 61 + (b - 1440) * 0.0008        # imperceptible daily growth
+    down = 1.2 + _rnd(seed, b + 13) * 0.9
+    up = 0.4 + _rnd(seed, b + 17) * 0.3
+    return {"cpu": round(max(1, min(99, cpu)), 1), "ram": round(max(1, min(99, ram)), 1),
+            "disk": round(disk, 1), "down_mb": round(down, 2), "up_mb": round(up, 2)}
+
+
+def living_sysinfo(now=None) -> dict:
+    """Sysinfo clone with a moving uptime/load."""
+    import copy
+    d = copy.deepcopy(DEMO_SYSINFO)
+    m = living_metrics(now)
+    d["load1"] = round(m["cpu"] / 100 * 2.4 + 0.05, 2)
+    d["uptime_s"] = int(d.get("uptime_s", 9 * 86400)) + (_bucket(now) * 60 % 3600)
+    return d
+
+
+def living_tail(n: int = 6, now=None) -> list[str]:
+    """Simulated `tail` — a rotating slice of plausible log lines, so a demo
+    log view changes between visits. Same per minute."""
+    pool = [
+        "sshd[911]: Accepted publickey for root from 10.0.0.4 port 51222 ssh2",
+        "systemd[1]: Started Docker Application Container Engine.",
+        "CRON[2401]: (root) CMD (/usr/bin/certbot renew --quiet)",
+        "kernel: [UFW BLOCK] IN=eth0 SRC=45.148.10.9 DPT=23",
+        "nginx: 172.17.0.1 - - "GET /health HTTP/1.1" 200 15ms",
+        "systemd[1]: takvps-backup.timer: Succeeded.",
+        "unattended-upgrade[881]: All upgrades installed",
+    ]
+    start = _bucket(now) % len(pool)
+    return [pool[(start + i) % len(pool)] for i in range(max(1, min(20, n)))]

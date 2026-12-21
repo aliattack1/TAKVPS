@@ -40,7 +40,7 @@ HARNESS = Path(__file__).resolve().parent / "widget_ssh_harness.py"
 def find_javac() -> str | None:
     for cand in (os.environ.get("WIDGET_JAVAC"),
                  shutil.which("javac"),
-                 "/tmp/jdk17/bin/javac"):
+                 "/tmp/jdk17/bin/javac", "/tmp/jdk-dl/jdk-21.0.13.1+2/bin/javac"):
         if cand and Path(cand).is_file():
             return cand
     return None
@@ -176,7 +176,8 @@ def jvm_build(tmp_path_factory) -> Path:
                     "ServicesWidget.java", "LogWatchWidget.java",
                     "ServerClockWidget.java", "WidgetConfigActivity.java",
                     "WidgetConfig.java", "WidgetPrefs.java", "Palette.java",
-                    "WidgetHistory.java"}
+                    "WidgetHistory.java", "WidgetActions.java", "FleetTileService.java",
+                    "BiometricUnlockActivity.java", "Trend.java"}
     # Palette stub: Metrics.levelColor(pct, Palette) is compiled-only here.
     (stub / "dev" / "takvps" / "takvps" / "Palette.java").write_text(
         "package dev.takvps.takvps;\npublic final class Palette {\n"

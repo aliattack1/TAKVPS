@@ -309,7 +309,8 @@ def settings_page(ctx: AppContext) -> ft.Control:
         ft.Dropdown(label=_t("Lock after leaving the app for"), value=str(ctx.applock.timeout), on_select=set_lock_timeout,
                     options=[ft.DropdownOption(key=str(k), text=_t(t)) for k, t in ((0, "Immediately"), (60, "1 minute"), (300, "5 minutes"), (900, "15 minutes"))]),
         ft.Text(_t("The PIN hides the app and slows guessing down (delays after 5 wrong tries). It does not encrypt your credentials "
-                "— for that, use the passphrase option above. Biometric unlock isn't available in this build."), size=12, opacity=0.7),
+                "— for that, use the passphrase option above. On Android, a fingerprint / device-credential button appears on the "
+                "lock screen when the native bridge is in the build."), size=12, opacity=0.7),
         ft.Switch(label=_t("Safe mode (ask before EVERY change: file edits, renames, cron, keys, signals, deploys, …)"),
                   value=s.safe_mode, on_change=set_safe),
         ft.Divider(), h("Backup & restore"),

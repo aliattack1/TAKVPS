@@ -33,6 +33,12 @@ abstract class BaseWidget extends AppWidgetProvider {
     static final String ACTION_KILL = "dev.takvps.takvps.WIDGET_KILL";
     /** Services widget: restart a failed unit (two-tap confirm). */
     static final String ACTION_UNIT = "dev.takvps.takvps.WIDGET_UNIT";
+    /** v5 (#1): compound-switch taps (Services rows, Firewall toggle). */
+    static final String ACTION_SWITCH = "dev.takvps.takvps.WIDGET_SWITCH";
+    /** v5 (#1): Firewall enable/disable two-tap. */
+    static final String ACTION_TOGGLE = "dev.takvps.takvps.WIDGET_TOGGLE";
+    /** v5 (#5): 30-second undo of a just-run action. */
+    static final String ACTION_UNDO = "dev.takvps.takvps.WIDGET_UNDO";
     /** Per-widget command to run (Commands widget button tap). */
     static final String EXTRA_COMMAND_ID = "command_id";
     /** Row index / unit name payload for KILL + UNIT. */
@@ -114,9 +120,10 @@ abstract class BaseWidget extends AppWidgetProvider {
                     }
                 });
             }
-        } else if (ACTION_KILL.equals(action) || ACTION_UNIT.equals(action)) {
-            // Processes kill / Services unit-restart: routed to the owning
-            // provider class so the pending intents stay per-receiver.
+        } else if (ACTION_KILL.equals(action) || ACTION_UNIT.equals(action)
+                || ACTION_SWITCH.equals(action)) {
+            // Processes kill / Services unit-restart / v5 switch taps: routed
+            // to the owning provider class so the pending intents stay per-receiver.
             final int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID);
             final int row = intent.getIntExtra(EXTRA_ROW, -1);
@@ -130,8 +137,48 @@ abstract class BaseWidget extends AppWidgetProvider {
                     public void run() {
                         if (ACTION_KILL.equals(action)) {
                             ProcessesWidget.onKillTap(app, mgr, id, row, confirm);
+                        } else if (ACTION_SWITCH.equals(action)) {
+                            // v5: a switch tap IS a unit tap (same two-tap flow)
+                            ServicesWidget.onUnitTap(app, mgr, id, unit, confirm);
                         } else {
                             ServicesWidget.onUnitTap(app, mgr, id, unit, confirm);
+                        }
+                    }
+                });
+            }
+        } else if (ACTION_TOGGLE.equals(action)) {
+            final int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID);
+            final boolean toActive = intent.getBooleanExtra("to_active", false);
+            final boolean confirm = intent.getBooleanExtra(EXTRA_CONFIRM, false);
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                final Context app = context.getApplicationContext();
+                final AppWidgetManager mgr = AppWidgetManager.getInstance(app);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        FirewallWidget.onToggleTap(app, mgr, id, toActive, confirm);
+                    }
+                });
+            }
+        } else if (ACTION_UNDO.equals(action)) {
+            final int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID);
+            if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                final Context app = context.getApplicationContext();
+                final AppWidgetManager mgr = AppWidgetManager.getInstance(app);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        // Undo lands on the provider that owns the widget id
+                        // by kind: Services units, Firewall toggles, Process kills.
+                        Class<?> k = BaseWidget.this.getClass();
+                        if (k == FirewallWidget.class) {
+                            FirewallWidget.onUndoTap(app, mgr, id);
+                        } else if (k == ProcessesWidget.class) {
+                            ProcessesWidget.onUndoTap(app, mgr, id);
+                        } else {
+                            ServicesWidget.onUndoTap(app, mgr, id);
                         }
                     }
                 });

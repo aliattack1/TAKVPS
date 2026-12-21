@@ -145,4 +145,34 @@
     <string name="widget_label_ram">RAM </string>
     <string name="widget_label_swap">swap </string>
     <string name="widget_label_disk">disk </string>
+
+    <!-- v5: interactive switches + tile + undo (idea #1/#4/#5) -->
+    <string name="widget_svc_switch_on">on</string>
+    <string name="widget_svc_switch_off">off</string>
+    <string name="widget_svc_switch_label">restart %1$s</string>
+    <string name="widget_fw_switch_label">UFW</string>
+    <string name="widget_fw_enable">enable</string>
+    <string name="widget_fw_disable">disable</string>
+    <string name="widget_fw_toggled">UFW %1$s</string>
+    <string name="widget_tile_label">TAKVPS fleet</string>
+    <string name="widget_tile_desc_ok">All servers OK</string>
+    <string name="widget_tile_desc_warn">Warnings on %1$d server(s)</string>
+    <string name="widget_tile_desc_crit">Down: %1$s</string>
+    <string name="widget_tile_none">No servers configured</string>
+    <string name="widget_undo_hint">Undo %1$s?</string>
+    <string name="widget_undo_done">undid %1$s</string>
+    <string name="widget_undo_failed">undo %1$s failed</string>
+    <string name="widget_undo_start_cmd">systemctl start %1$s</string>
+    <string name="widget_undo_stop_cmd">systemctl stop %1$s</string>
+    <string name="widget_trend_up">▲</string>
+    <string name="widget_trend_down">▼</string>
+    <string name="widget_trend_flat">–</string>
+    <string name="widget_trend_cpu">CPU %1$s %2$s%%</string>
+    <string name="widget_trend_ram">RAM %1$s %2$s%%</string>
+    <string name="widget_trend_disk">disk %1$s %2$s%%</string>
+    <string name="widget_pred_disk_full">Full in ~%1$d d</string>
+    <string name="widget_pred_disk_steady">No disk trend</string>
+    <string name="widget_pred_cert_days">%1$d d to expiry</string>
+    <string name="widget_theme_system">System</string>
+    <string name="widget_fw_toggle_failed">ufw %1$s failed</string>
 </resources>

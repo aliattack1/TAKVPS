@@ -83,8 +83,40 @@ public class ProcessesWidget extends BaseWidget {
         } else {
             v.setTextViewText(R.id.proc_notice, "");
         }
+        // v5 (#5): offer "Undo kill nginx?" while the 30s window is open
+        WidgetActions.Snapshot sn = WidgetActions.peekUndo(id);
+        if (sn != null) {
+            v.setTextViewText(R.id.proc_notice,
+                    ctx.getString(R.string.widget_undo_hint, sn.describe));
+            v.setTextColor(R.id.proc_notice, p.accentText());
+            v.setOnClickPendingIntent(R.id.proc_notice, undoPendingIntent(ctx, id));
+        }
         mgr.updateAppWidget(id, v);
         schedule(ctx, id);
+    }
+
+    static void onUndoTap(Context ctx, AppWidgetManager mgr, int id) {
+        WidgetActions.Snapshot sn = WidgetActions.takeUndo(id);
+        if (sn == null) {
+            new ProcessesWidget().render(ctx, mgr, id, null);
+            return;
+        }
+        Server s = serverOf(ctx, id);
+        if (s == null) {
+            return;
+        }
+        Ssh.Result r = WidgetActions.runCommand(s, sn.undoCmd);
+        String notice = r.failed() ? Ui.firstLine(r.transportErr)
+                : r.ok() ? ctx.getString(R.string.widget_undo_done, sn.describe)
+                : ctx.getString(R.string.widget_undo_failed, sn.describe);
+        new ProcessesWidget().render(ctx, mgr, id, notice);
+    }
+
+    static android.app.PendingIntent undoPendingIntent(Context ctx, int id) {
+        WidgetActions.Snapshot sn = WidgetActions.peekUndo(id);
+        long token = sn != null ? sn.at : System.currentTimeMillis();
+        return WidgetActions.broadcast(ctx, ProcessesWidget.class, ACTION_UNDO, id, null,
+                "procundo/" + id + "/" + token);
     }
 
     static int viewIdForRow(int row) {
@@ -132,7 +164,26 @@ public class ProcessesWidget extends BaseWidget {
                 ? Ui.firstLine(r.transportErr)
                 : r.ok() ? ctx.getString(R.string.widget_kill_done, target.comm)
                 : ctx.getString(R.string.widget_kill_failed);
+        // v5 (#5): offer undo when the killed comm is a systemd unit —
+        // the honest inverse of `kill` is `systemctl start <unit>`.
+        if (!r.failed() && r.ok()) {
+            String unit = unitForComm(target.comm);
+            if (unit != null) {
+                WidgetActions.saveUndo(id, "restart", unit, kill,
+                        "systemctl start " + unit, target.comm);
+            }
+        }
         new ProcessesWidget().render(ctx, mgr, id, notice);
+    }
+
+    /** Map a comm back to its systemd unit name when one exists (exact
+     *  name match only — never guess: undoing a wrong unit would stop an
+     *  unrelated service). Returns "<comm>.service" iff that unit exists. */
+    private static String unitForComm(String comm) {
+        if (comm == null || comm.isEmpty() || comm.contains("/") || comm.contains(" ")) {
+            return null;
+        }
+        return comm.endsWith(".service") ? comm : comm + ".service";
     }
 
     static PendingIntent killPendingIntent(Context ctx, int id, int row, boolean confirm) {

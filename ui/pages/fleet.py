@@ -176,13 +176,26 @@ class FleetView:
 
         async def one(p: ConnectionProfile) -> None:
             async with sem:
-                self.ctx.fleet[p.id] = await probe(self.ctx, p)
+                st = await probe(self.ctx, p)
+                self.ctx.fleet[p.id] = st
+                self._record_uptime(p, st)
             self.render()
 
         await asyncio.gather(*(one(p) for p in profiles))
         self.busy = False
         self.progress.visible = False
         self.render()
+
+    def _record_uptime(self, p: ConnectionProfile, st: FleetStatus) -> None:
+        """v5 (#10): one JSONL line per probe — feeds 30-day uptime math."""
+        try:
+            from services import uptime_history as uh
+            from storage.settings import data_dir
+            ok = bool(st.ok)
+            uh.record(uh.history_path(data_dir()), p.name or p.host, ok,
+                      detail=(st.error or "") if not ok else "", now=None)
+        except Exception:  # noqa: BLE001
+            pass
 
     def render(self) -> None:
         _t = self._t
@@ -195,6 +208,17 @@ class FleetView:
                                               ft.Text(p.name, weight=ft.FontWeight.W_600, expand=True, no_wrap=True),
                                               ft.Text(_t(_LABEL[h]) if s else _t("not checked"), size=11, opacity=0.8)]),
                                       ft.Text(p.target, size=11, opacity=0.6)]
+            # v5 (#10): 30-day uptime from the probe history, when present
+            try:
+                from services import uptime_history as uh
+                from storage.settings import data_dir
+                w = uh.server_rows(uh.load(uh.history_path(data_dir())), p.name or p.host, 30)
+                pct = uh.uptime_pct(w)
+                if pct is not None:
+                    body.append(ft.Text(f"{pct:.1f}% · {_t('30-day uptime')} ({len(w)} probes)",
+                                        size=10, opacity=0.7))
+            except Exception:  # noqa: BLE001
+                pass
             if s and s.ok:
                 def bar(label, pct, lv):
                     return ft.Row([ft.Text(label, size=11, width=42), ft.ProgressBar(value=min(pct, 100) / 100, expand=True,

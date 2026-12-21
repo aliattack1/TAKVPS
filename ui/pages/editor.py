@@ -59,6 +59,13 @@ class EditorController:
         self.cur_match: Optional[tuple[int, int]] = None
         self._mounted = False
         self._tf: Optional[ft.TextField] = None
+        # v5 (#16): per-tab undo/redo stacks. One entry per typing burst
+        # (coalesced within 800ms); capped at 200; redo cleared on new input.
+        self._undo: dict[int, list[str]] = {}
+        self._redo: dict[int, list[str]] = {}
+        self._last_snap_ts: dict[int, float] = {}
+        self._last_snap_len: dict[int, int] = {}
+        self._snap_lock = False
 
     # ================================================================ tab management
     @property
@@ -274,6 +281,11 @@ class EditorController:
 
     def _set_text(self, text: str) -> None:
         t = self.tab
+        if t is None:
+            return
+        # v5 (#16): programmatic changes (replace, etc.) snapshot too.
+        if not self._snap_lock:
+            self._snap_before_change(t)
         t.text = text
         if self._tf is not None:
             self._tf.value = text
@@ -335,6 +347,8 @@ class EditorController:
 
         toolbar = ft.Row([
             ib(ft.Icons.NOTE_ADD, self._t("New file"), lambda _: self._new()),
+            ib(ft.Icons.UNDO, self._t("Undo (Ctrl+Z)"), self.undo),
+            ib(ft.Icons.REDO, self._t("Redo (Ctrl+Y)"), self.redo),
             ib(ft.Icons.SAVE, self._t("Save"), lambda _: self.page.run_task(self.save)),
             ib(ft.Icons.SAVE_AS, self._t("Save as"), lambda _: self.page.run_task(self.save_as)),
             ib(ft.Icons.REFRESH, self._t("Reload from server"), lambda _: self.page.run_task(self.reload)),
@@ -464,6 +478,7 @@ class EditorController:
         if not t:
             return
         was = t.dirty
+        self._snap_before_change(t)
         t.text = e.control.value or ""
         try:
             sel = getattr(e, "selection", None) or getattr(e.control, "selection", None)
@@ -473,3 +488,80 @@ class EditorController:
         if was != t.dirty:
             self._render_tabs()
             self.page.update()
+
+    # ---- v5 (#16): undo / redo ------------------------------------------
+    def _snap_before_change(self, t: Tab) -> None:
+        """Push the PRE-change text onto the undo stack (called before every
+        text mutation). Coalesces bursts: a new entry only if the last snap
+        for this tab is older than 800ms or the doc changed size a lot.
+        Programmatic changes (undo/redo themselves) bypass via _snap_lock."""
+        if self._snap_lock:
+            return
+        import time as _time
+        tid = t.id
+        stack = self._undo.setdefault(tid, [])
+        prev = stack[-1] if stack else t.original
+        now = _time.time()
+        last_ts = self._last_snap_ts.get(tid, 0.0)
+        same_len = self._last_snap_len.get(tid, -1) == len(t.text)
+        # coalesce: skip pushing when we're within the burst window AND the
+        # previous stack top already equals current text (continuation).
+        if (now - last_ts) < 0.8 and stack and same_len is False and stack[-1] != t.text:
+            pass  # burst continues — the initial burst entry suffices
+        else:
+            if not stack or stack[-1] != t.text:
+                stack.append(t.text)
+                del stack[:-200]
+        self._last_snap_ts[tid] = now
+        self._last_snap_len[tid] = len(t.text)
+        if stack and stack[-1] == t.text and len(stack) > 1 and stack[-2] == t.text:
+            stack.pop()                     # no duplicate states
+        self._redo.pop(tid, None)           # any new change invalidates redo
+
+    def undo(self, _=None) -> None:
+        t = self.tab
+        if not t:
+            return
+        tid = t.id
+        stack = self._undo.get(tid) or []
+        if not stack:
+            toast(self.page, self._t("Nothing to undo."))
+            return
+        self._redo.setdefault(tid, []).append(t.text)
+        prev = stack.pop()
+        t.text = prev
+        self.cursor = len(t.text)
+        self._snap_lock = True
+        try:
+            self._set_text(prev)
+            if self._tf is not None:
+                self._tf.value = prev
+        finally:
+            self._snap_lock = False
+        self._render_tabs()
+        self._render_area()
+        self.page.update()
+
+    def redo(self, _=None) -> None:
+        t = self.tab
+        if not t:
+            return
+        tid = t.id
+        stack = self._redo.get(tid) or []
+        if not stack:
+            toast(self.page, self._t("Nothing to redo."))
+            return
+        self._undo.setdefault(tid, []).append(t.text)
+        nxt = stack.pop()
+        t.text = nxt
+        self.cursor = len(nxt)
+        self._snap_lock = True
+        try:
+            self._set_text(nxt)
+            if self._tf is not None:
+                self._tf.value = nxt
+        finally:
+            self._snap_lock = False
+        self._render_tabs()
+        self._render_area()
+        self.page.update()

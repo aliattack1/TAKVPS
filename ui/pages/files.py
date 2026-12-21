@@ -335,6 +335,8 @@ class FileBrowser:
         if not e.is_dir:
             items.append(item("Open in editor", ft.Icons.EDIT_NOTE, lambda _: self._go(self.open_in_editor, e)))
             items.append(item("Download", ft.Icons.DOWNLOAD, lambda _: self.download([e])))
+            items.append(item(self._t("Diff against backup"),
+                              ft.Icons.DIFFERENCE, lambda _: self._diff_vs_backup(e)))
         items += [item(self._t("Rename"), ft.Icons.EDIT, lambda _: self._go(self.rename, e)),
                   item("Copy", ft.Icons.CONTENT_COPY, lambda _: self._set_clip([e], "copy")),
                   item("Move", ft.Icons.CONTENT_CUT, lambda _: self._set_clip([e], "move")),
@@ -342,6 +344,93 @@ class FileBrowser:
                   item(self._t("Properties"), ft.Icons.INFO, lambda _: self.properties(e)),
                   item("Delete", ft.Icons.DELETE, lambda _: self.delete([e]))]
         return items
+
+    # ------------------------------------------------------------ v5 (#18)
+    async def _diff_vs_backup(self, e: RemoteEntry) -> None:
+        """Diff this text file against its newest copy inside a backup
+        archive (tar.gz) on the server. Asks for the backups dir (with a
+        sensible default), finds the newest archive containing the file,
+        extracts it with `tar -xzOf` and shows a unified diff dialog."""
+        import difflib
+        import shlex
+        page, _t = self.page, self._t
+        if self.ctx.ssh.status.value != "connected":
+            toast(page, _t("Connect to a server first."), error=True)
+            return
+        path = F.join(self.cwd, e.name)
+
+        async def ask_dir() -> str:
+            v = await self.ctx.ask_text(_t("Backups folder on the server"),
+                                        _t("Folder that holds .tar.gz backups"),
+                                        value="/var/backups", ok=_t("Find backup"))
+            return (v or "").strip()
+
+        async def run(cmd: str):
+            from core.errors import TakError as _TE
+            try:
+                return await self.ctx.ssh.run(cmd, timeout=25)
+            except _TE as ex:
+                return None
+
+        # 1. find candidate archives (newest first) that contain the file
+        bdir = await ask_dir()
+        if not bdir:
+            return
+        from services import backups as BK
+        listing = await run(f"ls -1t {shlex.quote(bdir)} 2>/dev/null | head -40")
+        if listing is None or not listing.stdout.strip():
+            toast(page, _t("Can't list that folder."), error=True)
+            return
+        member = None
+        chosen = None
+        for name in listing.stdout.splitlines()[:40]:
+            name = name.strip()
+            if not name or not BK.is_backup_file(name):
+                continue
+            arch = f"{bdir.rstrip('/')}/{name}"
+            probe = await run(f"tar -tzf {shlex.quote(arch)} 2>/dev/null | grep -xF {shlex.quote(path)}")
+            if probe is not None and probe.stdout.strip():
+                member, chosen = path, arch
+                break
+        if member is None:
+            toast(page, _t("No backup archive contains this file."))
+            return
+        # 2. extract the member + read the live file
+        old_r = await run(f"tar -xzOf {shlex.quote(chosen)} {shlex.quote(member)} 2>/dev/null")
+        cur_r = await run(f"cat {shlex.quote(path)} 2>/dev/null")
+        if old_r is None or cur_r is None:
+            toast(page, _t("Read failed."), error=True)
+            return
+        old_text, cur_text = old_r.stdout, cur_r.stdout
+        # binary guard: tar members may be binary; a diff would be noise
+        if "\x00" in old_text or "\x00" in cur_text:
+            toast(page, _t("This file looks binary — no text diff."))
+            return
+        # 3. unified diff in a dialog (config_diff-style coloring)
+        diff = list(difflib.unified_diff(
+            old_text.splitlines(keepends=True), cur_text.splitlines(keepends=True),
+            fromfile=f"backup:{chosen.rsplit('/', 1)[-1]}/{e.name}",
+            tofile=f"live:{path}", n=3))
+        if not diff:
+            toast(page, _t("✓ Identical to the backup copy."))
+            return
+        spans = []
+        for ln in diff:
+            if ln.startswith("+") and not ln.startswith("+++"):
+                spans.append(ft.TextSpan(ln, ft.TextStyle(color=ft.Colors.GREEN)))
+            elif ln.startswith("-") and not ln.startswith("---"):
+                spans.append(ft.TextSpan(ln, ft.TextStyle(color=ft.Colors.RED)))
+            elif ln.startswith("@@"):
+                spans.append(ft.TextSpan(ln, ft.TextStyle(color=ft.Colors.BLUE)))
+            else:
+                spans.append(ft.TextSpan(ln, ft.TextStyle(color=ft.Colors.ON_SURFACE_VARIANT)))
+        box = ft.Container(bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, padding=8, border_radius=8,
+                           height=320, content=ft.Text(spans=spans, size=11, font_family="monospace",
+                                                       selectable=True, no_wrap=False))
+        page.show_dialog(ft.AlertDialog(
+            modal=True, title=ft.Text(_t("Diff against backup"), weight=ft.FontWeight.W_600),
+            content=ft.Container(width=min(460, (page.width or 420) - 32), content=box),
+            actions=[ft.TextButton(_t("Close"), on_click=lambda _: page.pop_dialog())]))
 
     # ------------------------------------------------------------ toolbar actions
     def _on_query(self, ev) -> None:

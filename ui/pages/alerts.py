@@ -39,6 +39,46 @@ def alerts_page(ctx: AppContext) -> ft.Control:
         s.alert_services = [x.strip() for x in (e.control.value or "").split(",") if x.strip()][:20]
         ctx.store.save()
 
+    # ---------------- v5 (#7): scheduled digests ----------------
+    def _digest_hour() -> int:
+        try:
+            return max(0, min(23, int(s.digest_hour)))
+        except (TypeError, ValueError):
+            return 8
+
+    def on_digest_period(e):
+        s.digest_period = e.control.value or "off"
+        ctx.store.save()
+
+    def on_digest_hour(e):
+        try:
+            s.digest_hour = max(0, min(23, int(e.control.value)))
+        except (TypeError, ValueError):
+            s.digest_hour = 8
+        ctx.store.save()
+
+    async def _send_digest_now():
+        """Manual digest: collect from the connected server (or fleet cache)
+        and dispatch to all enabled channels."""
+        from services.digests import ServerDigest, build_digest
+        servers: list[ServerDigest] = []
+        try:
+            servers = await ctx.collect_digest_servers()
+        except Exception:  # noqa: BLE001
+            pass
+        d = build_digest(s.digest_period if s.digest_period in ("daily", "weekly") else "weekly",
+                         servers)
+        chans = [decrypt_config(c, ctx.vault) for c in s.alert_channels]
+        ok_any = False
+        try:
+            res = await dispatch(d, chans)
+            ok_any = any(r[1] for r in res) if res else False
+        except Exception:  # noqa: BLE001
+            ok_any = False
+        from ..components.common import toast as _toast
+        _toast(page, translate("Digest sent ✓", lang) if ok_any
+               else translate("No enabled channels — add one above.", lang), error=not ok_any)
+
     # ---------------- outbound channels ----------------
     chan_col = ft.Column(spacing=theme.SPACE_SM, controls=[])
 
@@ -202,6 +242,25 @@ def alerts_page(ctx: AppContext) -> ft.Control:
         chan_col,
         ft.Text(_t("Channels are contacted from your phone when an alert fires. Secrets are encrypted in the "
                    "vault. This is not 24/7 monitoring — it only works while the app is running."), size=11, opacity=0.6),
+
+        # ---- v5 (#7): scheduled digests ----
+        ft.Divider(),
+        ft.Text(_t("Scheduled digest"), size=16, weight=ft.FontWeight.W_600),
+        ft.Row([
+            ft.Dropdown(label=_t("Period"), value=s.digest_period if s.digest_period in ("daily", "weekly", "off") else "off",
+                        on_select=on_digest_period, expand=True,
+                        options=[ft.DropdownOption(key="off", text=_t("Off")),
+                                 ft.DropdownOption(key="daily", text=_t("Daily")),
+                                 ft.DropdownOption(key="weekly", text=_t("Weekly"))]),
+            ft.Dropdown(label=_t("Send at"), value=str(_digest_hour()),
+                        on_select=on_digest_hour, width=130,
+                        options=[ft.DropdownOption(key=str(h), text=f"{h:02d}:00") for h in range(24)]),
+        ]),
+        ft.Text(_t("A digest summarizes every configured server (health, load, disk, failed units, certificate "
+                   "countdown, traffic budget) and sends it to all enabled channels. The app must be running "
+                   "at the send hour; if the phone was asleep, the digest goes out on next launch."), size=12, opacity=0.7),
+        ft.OutlinedButton(_t("Send a digest now"), icon=ft.Icons.MAIL,
+                          on_click=lambda _: page.run_task(_send_digest_now)),
 
         ft.Container(border_radius=8, padding=10, bgcolor=ft.Colors.SECONDARY_CONTAINER, content=ft.Text(
             _t("Alerts only work while this app is running (Android may pause it in the background). This is not 24/7 monitoring, "

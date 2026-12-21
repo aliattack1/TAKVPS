@@ -65,6 +65,7 @@ public class WidgetConfigActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        previewCtx = this;                 // for the "system" preview resolution
         setResult(RESULT_CANCELED);
         appWidgetId = getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
                 AppWidgetManager.INVALID_APPWIDGET_ID);
@@ -196,7 +197,7 @@ public class WidgetConfigActivity extends Activity {
         themeChipRow.setOrientation(LinearLayout.HORIZONTAL);
         int[] themeNames = {R.string.widget_config_theme_dark,
                 R.string.widget_config_theme_light, R.string.widget_config_theme_amoled,
-                R.string.widget_config_theme_midnight};
+                R.string.widget_config_theme_midnight, R.string.widget_theme_system};
         for (int i = 0; i < themeNames.length; i++) {
             addChip(themeChipRow, getString(themeNames[i]), i == pickedTheme, i, new ChipTap() {
                 @Override
@@ -518,6 +519,8 @@ public class WidgetConfigActivity extends Activity {
             case 1: return 0xFFF7F9FC;
             case 2: return 0xFF000000;
             case 3: return 0xFF0B1220;
+            // "system" preview: resolve to the device's current mode
+            case 4: return Palette.isNight(previewCtx) ? 0xFF16202E : 0xFFF7F9FC;
             default: return 0xFF16202E;
         }
     }
@@ -527,6 +530,7 @@ public class WidgetConfigActivity extends Activity {
             case 1: return 0xFFE2E8F0;
             case 2: return 0xFF1A1A1A;
             case 3: return 0xFF1E3A5F;
+            case 4: return Palette.isNight(previewCtx) ? 0xFF223046 : 0xFFE2E8F0;
             default: return 0xFF223046;
         }
     }
@@ -534,9 +538,13 @@ public class WidgetConfigActivity extends Activity {
     private static int previewText(int theme) {
         switch (theme) {
             case 1: return 0xFF1F2937;
+            case 4: return Palette.isNight(previewCtx) ? 0xFFE5E7EB : 0xFF1F2937;
             default: return 0xFFE5E7EB;
         }
     }
+
+    /** Context for resolving the "system" preview (set in onCreate). */
+    static android.content.Context previewCtx;
 
     // ------------------------------------------------------------------
     // save

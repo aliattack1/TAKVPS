@@ -82,6 +82,14 @@ class Settings:
     dns_providers: list = field(default_factory=list)
     # Onboarding (v1.7): step ids the user marked done in the first-run checklist.
     onboarding_done: list = field(default_factory=list)
+    # Scheduled digests (v5 #7): 'off' | 'daily' | 'weekly'; hour 0-23 local.
+    digest_period: str = "off"
+    digest_hour: int = 8
+    digest_last_sent: float = 0.0
+    # Traffic budgets (v5 #8): per-connection monthly quota in GB, by conn id.
+    traffic_budgets: dict = field(default_factory=dict)
+    # First-run tour (v5 #26): shown once, skippable.
+    tour_done: bool = False
 
 
 class SettingsStore:

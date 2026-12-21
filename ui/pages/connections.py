@@ -321,6 +321,14 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
         value=str(getattr(p, "keepalive_count_max", 3)),
         keyboard_type=ft.KeyboardType.NUMBER, width=120,
         hint_text="3")
+    # v5 (#8): monthly traffic quota (GB). Warn/digest lines come from
+    # services/traffic_budgets.py; 0/blank = no budget for this server.
+    _budget_gb = float(ctx.store.data.traffic_budgets.get(p.id, 0) or 0)
+    budget_field = ft.TextField(
+        label=_t("Monthly traffic budget (GB, optional)"),
+        value=str(int(_budget_gb)) if _budget_gb else "",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        hint_text="2000")
     # SOCKS proxy — route the SSH connection through a proxy (e.g. to escape
     # networks that block direct port 22). Empty = direct connection.
     socks_field = ft.TextField(
@@ -535,6 +543,16 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
             if has_secret and not await ctx.ensure_unlocked():
                 return
             ctx.conns.save(prof, sec if has_secret else None, ctx.vault)
+            # v5 (#8): persist the traffic budget (0 = remove).
+            try:
+                gb = int(float(budget_field.value or 0))
+            except ValueError:
+                gb = 0
+            if gb > 0:
+                ctx.store.data.traffic_budgets[prof.id] = gb
+            else:
+                ctx.store.data.traffic_budgets.pop(prof.id, None)
+            ctx.store.save()
             ctx._export_for_widgets()
         except (ConnectionConfigError, VaultError) as e:
             toast(page, str(e), error=True)
@@ -557,7 +575,8 @@ def open_editor(ctx: AppContext, existing: ConnectionProfile | None) -> None:
              ft.Row([ka_interval, ka_count], spacing=theme.SPACE),
              socks_field,
              requires_pin_sw,
-             ft.Text(_t("Keep-alive packets keep idle sessions alive across NAT/firewall timeouts. SOCKS proxy routes the connection through a relay (useful when port 22 is blocked). The PIN gate re-prompts for the app PIN before connecting."),
+             budget_field,
+             ft.Text(_t("Keep-alive packets keep idle sessions alive across NAT/firewall timeouts. SOCKS proxy routes the connection through a relay (useful when port 22 is blocked). The PIN gate re-prompts for the app PIN before connecting. The traffic budget warns at 80% / 95% and appears in the scheduled digest."),
                      size=11, opacity=0.6),
              result],
             tight=True, spacing=theme.SPACE)),

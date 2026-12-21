@@ -25,7 +25,7 @@ LIBS = REPO / "native" / "android-widget" / "libs"
 def find_javac() -> str | None:
     for cand in (os.environ.get("WIDGET_JAVAC"),
                  shutil.which("javac"),
-                 "/tmp/jdk17/bin/javac"):
+                 "/tmp/jdk17/bin/javac", "/tmp/jdk-dl/jdk-21.0.13.1+2/bin/javac"):
         if cand and Path(cand).is_file():
             return cand
     return None

@@ -171,9 +171,20 @@ async def main(page: ft.Page) -> None:
     async def start() -> None:
         last = ctx.conns.get(s.last_connection_id) if s.last_connection_id else None
         shell.select_key("servers")
+        if not s.tour_done:
+            s.tour_done = True
+            ctx.store.save()
+            try:
+                from ui.components.tour import show_tour
+                show_tour(ctx)
+            except Exception:  # noqa: BLE001
+                pass
         if s.connect_on_launch and last and await ctx.connect(last):
             shell.select_key("overview")
         ctx.sync_alerts()
+        # v5 (#7): catch-up digest — if the configured digest is due (the
+        # phone slept through its hour), send it now.
+        await ctx.maybe_send_due_digest()
 
     def unlock_after_resume() -> None:
         st["locked"] = False

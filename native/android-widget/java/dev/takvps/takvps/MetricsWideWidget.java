@@ -5,6 +5,8 @@ import android.content.Context;
 import android.os.Bundle;
 import android.widget.RemoteViews;
 
+import java.util.List;
+
 /**
  * Metrics wide widget (4×3): the four bars PLUS a CPU/RAM sparkline built
  * from per-widget history (WidgetHistory ring buffer) — the home-screen
@@ -71,6 +73,31 @@ public class MetricsWideWidget extends BaseWidget {
                             + " · up " + MetricsWidget.fmtUp(m.uptimeH)
                             + " · " + Ui.ago(ctx, System.currentTimeMillis()));
                     v.setTextColor(R.id.mw_sub, p.muted());
+
+                    // v5 (#3): trend arrows on CPU/RAM + disk days-to-full.
+                    // Pure math over the same history the sparkline plots.
+                    List<Integer> cpuHist = WidgetHistory.read(ctx, id, "cpu");
+                    List<Integer> ramHist = WidgetHistory.read(ctx, id, "ram");
+                    String cpuArrow = Trend.arrow(Trend.direction(cpuHist));
+                    String ramArrow = Trend.arrow(Trend.direction(ramHist));
+                    v.setTextViewText(R.id.mw_cpu_value,
+                            (m.cpu == null ? "—" : m.cpu + "%") + " " + cpuArrow);
+                    v.setTextViewText(R.id.mw_ram_value,
+                            (m.ram == null ? "—" : m.ram + "%") + " " + ramArrow);
+                    // disk: separate series (df % per refresh) → prediction
+                    WidgetHistory.push(ctx, id, "disk", m.disk == null ? 0 : m.disk);
+                    List<Integer> diskHist = WidgetHistory.read(ctx, id, "disk");
+                    int interval = WidgetConfig.loadInterval(ctx, id);
+                    int daysFull = Trend.capDays(Trend.daysToTarget(diskHist, 100, interval));
+                    if (daysFull > 0) {
+                        String pred = ctx.getString(R.string.widget_pred_disk_full, daysFull);
+                        v.setTextViewText(R.id.mw_disk_value,
+                                (m.disk == null ? "—" : m.disk + "%") + " · " + pred);
+                        v.setTextColor(R.id.mw_disk_value, daysFull <= 7 ? p.warn() : p.text());
+                    } else if (m.disk != null) {
+                        v.setTextViewText(R.id.mw_disk_value, m.disk + "% "
+                                + Trend.arrow(Trend.direction(diskHist)));
+                    }
                 }
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
