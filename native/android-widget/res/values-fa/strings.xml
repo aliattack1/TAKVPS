@@ -131,4 +131,14 @@
     <string name="widget_config_last_error">آخرین خطای اتصال:</string>
     <string name="widget_err_no_secret_saved">برای این سرور رمز/کلید ذخیره نشده — اول در اپ ذخیره‌اش کنید.</string>
     <string name="widget_err_secret_not_exported">اعتبارنامهٔ ذخیره‌شده برای ابزارک قابل رمزگشایی نبود (قفل مخزن هنگام خروجی؟). یک بار در اپ وصل شوید و دوباره خروجی بگیرید.</string>
+    <string name="widget_docker_na">داکر در دسترس نیست</string>
+    <string name="widget_label_cpu">پردازنده </string>
+    <string name="widget_label_load">بار </string>
+    <string name="widget_label_up">فعال </string>
+    <string name="widget_label_warn">هشدار </string>
+    <string name="widget_label_crit">بحرانی </string>
+    <string name="widget_label_down">قطع </string>
+    <string name="widget_label_ram">حافظه </string>
+    <string name="widget_label_swap">سوئپ </string>
+    <string name="widget_label_disk">دیسک </string>
 </resources>

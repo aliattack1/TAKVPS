@@ -62,8 +62,12 @@ public class MetricsWideWidget extends BaseWidget {
                     v.setImageViewBitmap(R.id.mw_spark, WidgetHistory.sparkline(
                             WidgetHistory.read(ctx, id, "cpu"),
                             WidgetHistory.read(ctx, id, "ram"),
-                            w, h, p.accent(), p.warn(), p.accent(), p.track()));
-                    v.setTextViewText(R.id.mw_sub, "load " + m.fmtLoad()
+                            // cpu=accent, ram=accentSoft (same hue family,
+                            // lighter): series must not borrow the semantic
+                            // warn/crit colors (Tufte: multifunctioning
+                            // elements become puzzles).
+                            w, h, p.accent(), p.accentSoft(), p.accentSoft(), p.track()));
+                    v.setTextViewText(R.id.mw_sub, ctx.getString(R.string.widget_label_load) + m.fmtLoad()
                             + " · up " + MetricsWidget.fmtUp(m.uptimeH)
                             + " · " + Ui.ago(ctx, System.currentTimeMillis()));
                     v.setTextColor(R.id.mw_sub, p.muted());

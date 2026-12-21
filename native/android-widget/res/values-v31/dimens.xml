@@ -4,4 +4,8 @@
      custom radius when the system provides one). -->
 <resources>
     <dimen name="widget_corner_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <!-- Inner-content radius for views inset by our 12dp padding
+         (docs: system inner radius assumes 8dp inset; ours is 12dp so
+         subtract from the background radius instead). -->
+    <dimen name="widget_inner_radius">12dp</dimen>
 </resources>

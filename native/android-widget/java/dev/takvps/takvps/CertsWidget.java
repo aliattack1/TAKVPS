@@ -34,6 +34,7 @@ public class CertsWidget extends BaseWidget {
                 Server s = serverOf(ctx, id);
                 RemoteViews v = base(ctx, id, s);
                 if (s == null) {
+                    v.setTextViewText(R.id.cert_hero, "");
                     v.setTextViewText(R.id.cert_rows,
                             ctx.getString(R.string.widget_pick_server));
                     mgr.updateAppWidget(id, v);
@@ -75,6 +76,13 @@ public class CertsWidget extends BaseWidget {
                         }
                         v.setTextViewText(R.id.cert_rows, sb.toString().trim());
                         v.setTextColor(R.id.cert_rows, p.text());
+                        // HIG hero: nearest expiry as the glanceable number.
+                        v.setTextViewText(R.id.cert_hero,
+                                (worst == Integer.MAX_VALUE ? "—" : String.valueOf(Math.max(worst, 0)))
+                                        + " " + ctx.getString(R.string.widget_cert_days));
+                        v.setTextColor(R.id.cert_hero,
+                                worst == Integer.MAX_VALUE || worst < 0 ? p.crit()
+                                        : worst < 14 ? p.warn() : p.ok());
                     }
                     Ui.stamp(ctx, id);
                     v.setTextViewText(R.id.cert_stamp, Ui.ago(ctx, System.currentTimeMillis()));

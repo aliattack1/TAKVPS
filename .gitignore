@@ -76,3 +76,8 @@ coverage.xml
 # ---- Node (only if a web asset toolchain is ever added) ----
 node_modules/
 .github_pat
+
+# toolchain downloads - never commit
+ct.zip
+jdk.tar.gz
+.github_pat

@@ -41,7 +41,7 @@ public class MetricsBarWidget extends BaseWidget {
                     } else {
                         Ui.stamp(ctx, id);
                         v.setTextViewText(R.id.bar_values,
-                                "CPU " + Ui.pct(m.cpu) + "   RAM " + Ui.pct(m.ram)
+                                ctx.getString(R.string.widget_label_cpu) + Ui.pct(m.cpu) + "   RAM " + Ui.pct(m.ram)
                                         + "   SWAP " + Ui.pct(m.swap) + "   DISK " + Ui.pct(m.disk));
                         v.setTextColor(R.id.bar_values, Palette.of(ctx, id).text());
                     }
@@ -58,7 +58,7 @@ public class MetricsBarWidget extends BaseWidget {
         p.applyBg(v);
         v.setTextViewText(R.id.bar_host,
                 s == null ? ctx.getString(R.string.widget_title) : s.label());
-        v.setTextColor(R.id.bar_host, p.accent());
+        v.setTextColor(R.id.bar_host, p.accentText());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, MetricsBarWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

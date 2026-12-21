@@ -19,14 +19,18 @@ import android.graphics.Color;
  * way to keep corners.
  */
 final class Palette {
-    /** Accent choices shown in the config screen (name res, hex). */
+    /** Accent choices shown in the config screen (name res, hex).
+     *  Columns: [0] vivid (dark-theme text+bars), [1] strong (decor bars),
+     *  [2] soft (chips on dark), [3] deep (LIGHT-theme text: M3 tone-40
+     *  family, all ≥4.5:1 on #F7F9FC — cycle-1 WCAG audit). */
     static final int[][] ACCENTS = {
-            {0xFF6EF535, 0xFF4ADE80, 0xFF86EFAC},   // green (brand default)
-            {0xFF38BDF8, 0xFF0EA5E9, 0xFF7DD3FC},   // sky
-            {0xFFA78BFA, 0xFF8B5CF6, 0xFFC4B5FD},   // violet
-            {0xFFF472B6, 0xFFEC4899, 0xFFF9A8D4},   // pink
-            {0xFFFBBF24, 0xFFF59E0B, 0xFFFDE68A},   // amber
-            {0xFFF87171, 0xFFEF4444, 0xFFFCA5A5},   // rose
+            // vivid          strong         soft          deep(light text)
+            {0xFF6EF535, 0xFF4ADE80, 0xFF86EFAC, 0xFF2E7D32},   // green
+            {0xFF38BDF8, 0xFF0EA5E9, 0xFF7DD3FC, 0xFF0369A1},   // sky
+            {0xFFA78BFA, 0xFF8B5CF6, 0xFFC4B5FD, 0xFF6D28D9},   // violet
+            {0xFFF472B6, 0xFFEC4899, 0xFFF9A8D4, 0xFFBE185D},   // pink
+            {0xFFFBBF24, 0xFFF59E0B, 0xFFFDE68A, 0xFFB45309},   // amber
+            {0xFFF87171, 0xFFEF4444, 0xFFFCA5A5, 0xFFB91C1C},   // rose
     };
 
     private final int theme;        // index into WidgetPrefs.THEMES
@@ -88,14 +92,30 @@ final class Palette {
     int crit() {
         switch (theme) {
             case 1: return Color.parseColor("#B91C1C");
-            default: return Color.parseColor("#EF4444");
+            // #F87171 not #EF4444: crit doubles as ERROR TEXT (23 sites);
+            // #EF4444 was 4.36:1 on the default bg — under WCAG 1.4.3's 4.5.
+            // The lighter tone-80 red clears 5.9:1 (dark), 7.6:1 (amoled),
+            // 6.8:1 (midnight) and still reads unmistakably as an error.
+            default: return Color.parseColor("#F87171");
         }
     }
 
-    /** Accent: [0] normal, [1] strong (buttons), [2] soft (chips). */
+    /** Accent: [0] normal, [1] strong (buttons), [2] soft (chips).
+     *  M3 40/80 rule (research cycle 1): on LIGHT themes the vivid tone-80
+     *  accent (e.g. #6EF535 on white) is ~1.4:1 — decoration only. Text and
+     *  icons that carry meaning use accentText(); bars/decor use accent(). */
     int accent()      { return ACCENTS[accent][0]; }
     int accentStrong(){ return ACCENTS[accent][1]; }
     int accentSoft()  { return ACCENTS[accent][2]; }
+
+    /** WCAG-safe accent for TEXT/ICON tinting: deep tone-40 on light
+     *  themes (≥4.5:1 on the light surface), vivid tone-80 on dark. */
+    int accentText() {
+        switch (theme) {
+            case 1: return ACCENTS[accent][3];   // deep
+            default: return ACCENTS[accent][0];  // vivid
+        }
+    }
 
     /** Progress-bar track color for this theme. */
     int track() {

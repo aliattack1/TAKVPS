@@ -60,12 +60,17 @@ public class CommandsWidget extends BaseWidget {
 
         if (picked.isEmpty()) {
             v.setTextViewText(R.id.cmd_result, ctx.getString(R.string.widget_no_commands));
+        v.setTextColor(R.id.cmd_result, Palette.of(ctx, id).muted());
             mgr.updateAppWidget(id, v);
             return;
         }
 
         // Up to 4 buttons (layout has 4 slots).
         int[] btnIds = {R.id.cmd_btn1, R.id.cmd_btn2, R.id.cmd_btn3, R.id.cmd_btn4};
+        Palette _p = Palette.of(ctx, id);
+        for (int b : btnIds) {
+            v.setTextColor(b, _p.accentText());
+        }
         int[] btnRow2 = {R.id.cmd_btn3, R.id.cmd_btn4};
         int n = Math.min(4, picked.size());
         for (int i = 0; i < btnIds.length; i++) {
@@ -79,6 +84,7 @@ public class CommandsWidget extends BaseWidget {
         }
         v.setTextViewText(R.id.cmd_result, lastResult != null ? lastResult
                 : ctx.getString(R.string.widget_tap_command));
+        v.setTextColor(R.id.cmd_result, Palette.of(ctx, id).text());
         mgr.updateAppWidget(id, v);
     }
 

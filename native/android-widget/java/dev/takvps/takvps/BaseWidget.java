@@ -136,6 +136,19 @@ abstract class BaseWidget extends AppWidgetProvider {
                     }
                 });
             }
+        } else if ("android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)) {
+            // SCHEDULE_EXACT_ALARM granted again after a revoke: exact alarms
+            // were canceled system-wide; re-arm every widget so refresh
+            // returns to exact timing (docs: respond by rescheduling, same as
+            // BOOT_COMPLETED).
+            for (Class<?> cls : PROVIDERS) {
+                ComponentName cn = new ComponentName(context, cls);
+                int[] ids = AppWidgetManager.getInstance(context)
+                        .getAppWidgetIds(cn);
+                for (int w : ids) {
+                    schedule(context, w);
+                }
+            }
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
             // Re-schedule every widget's alarm after reboot (alarms don't
             // survive a restart).

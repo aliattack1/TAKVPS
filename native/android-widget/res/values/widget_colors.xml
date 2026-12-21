@@ -1,11 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget color tokens (v4). Palettes stay in Java (Palette.java) for the
-     per-widget theming; these are the layout-side defaults + dot colors so
-     RemoteViews never hardcodes a hex that a theme should decide. -->
+<!-- Widget color tokens (v5, M3-structured). Tone ladder follows the
+     Material 3 color-roles spec: light surfaces sit on Neutral 98→90,
+     dark on Neutral 6→22; text pairs 50 tones apart for ≥4.5:1 (WCAG
+     AA) with margin (50-tone pairs bottom out at 4.48:1, so body-size
+     text uses 60+ tones). Palettes stay in Java (Palette.java) for the
+     per-widget theming; these are layout-side tokens so RemoteViews
+     never hardcodes a hex a theme should decide. -->
 <resources>
-    <!-- text hierarchy (light theme) -->
+    <!-- text hierarchy: primary N10 / secondary NV30 (light) -->
     <color name="widget_text_primary">#1F2937</color>
-    <color name="widget_text_secondary">#6B7280</color>
-    <!-- surfaces -->
+    <color name="widget_text_secondary">#57606E</color>
+    <!-- one step brighter than secondary for legalese-free muted rows
+         (NV20: ~7:1 on N98 surfaces) -->
+    <color name="widget_text_secondary_bright">#3E4C59</color>
+
+    <!-- surfaces + containers (M3 light: surface N98, container N94) -->
     <color name="widget_surface_track">#E5E7EB</color>
+    <color name="widget_container">#F3F4F6</color>
+
+    <!-- semantic: ok stays 40/80-pair green (research: #15803D gives
+         5.1:1 on white; #22C55E only 2.2:1 — reserve for bars, not text) -->
+    <color name="widget_ok">#15803D</color>
+
+    <!-- accent (brand green, text-safe pair on light) -->
+    <color name="widget_accent">#2F6B1A</color>
 </resources>

@@ -79,7 +79,7 @@ public class ProcessesWidget extends BaseWidget {
         }
         if (notice != null) {
             v.setTextViewText(R.id.proc_notice, notice);
-            v.setTextColor(R.id.proc_notice, p.accent());
+            v.setTextColor(R.id.proc_notice, p.accentText());
         } else {
             v.setTextViewText(R.id.proc_notice, "");
         }

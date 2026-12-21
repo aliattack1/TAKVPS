@@ -86,7 +86,7 @@ public class ServicesWidget extends BaseWidget {
         }
         if (notice != null) {
             v.setTextViewText(R.id.svc_hint, notice);
-            v.setTextColor(R.id.svc_hint, p.accent());
+            v.setTextColor(R.id.svc_hint, p.accentText());
         }
         mgr.updateAppWidget(id, v);
         schedule(ctx, id);

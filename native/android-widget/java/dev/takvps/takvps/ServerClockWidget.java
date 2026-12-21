@@ -62,7 +62,8 @@ public class ServerClockWidget extends BaseWidget {
                 if (r.failed()) {
                     v.setTextViewText(R.id.clock_time, "--:--");
                     v.setTextColor(R.id.clock_time, p.crit());
-                    v.setTextViewText(R.id.clock_zone, Ui.firstLine(r.transportErr));
+                    v.setTextViewText(R.id.clock_zone,
+                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
                     v.setTextColor(R.id.clock_zone, p.crit());
                 } else {
                     String[] ln = r.out.trim().split("\n");
@@ -99,7 +100,7 @@ public class ServerClockWidget extends BaseWidget {
         v.setTextColor(R.id.clock_date, p.muted());
         String ntpFlag = "yes".equals(ntp) ? " · NTP" : "no".equals(ntp) ? " · NTP off" : "";
         v.setTextViewText(R.id.clock_zone, tzLabel + ntpFlag);
-        v.setTextColor(R.id.clock_zone, p.accent());
+        v.setTextColor(R.id.clock_zone, p.accentText());
     }
 
     static long offsetMs(String offset) {

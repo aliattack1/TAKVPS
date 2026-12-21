@@ -108,6 +108,7 @@ public class DockerWidget extends BaseWidget {
                     sb.append(ctx.getString(R.string.widget_no_containers));
                 }
                 v.setTextViewText(R.id.docker_list, sb.toString().trim());
+                v.setTextColor(R.id.docker_list, p.text());
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
             }

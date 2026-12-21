@@ -46,6 +46,7 @@ public class GamesWidget extends BaseWidget {
                 if (games.isEmpty()) {
                     v.setTextViewText(R.id.games_summary, ctx.getString(R.string.widget_no_games));
                     v.setTextViewText(R.id.games_list, "");
+                    v.setTextColor(R.id.games_list, p.muted());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -99,7 +100,9 @@ public class GamesWidget extends BaseWidget {
                 v.setTextColor(R.id.games_summary, up == 0 ? p.warn() : p.ok());
                 Ui.stamp(ctx, id);
                 v.setTextViewText(R.id.games_list, sb.toString().trim());
+                v.setTextColor(R.id.games_list, p.text());
                 v.setTextViewText(R.id.games_stamp, Ui.ago(ctx, System.currentTimeMillis()));
+                v.setTextColor(R.id.games_stamp, p.muted());
                 mgr.updateAppWidget(id, v);
                 schedule(ctx, id);
             }

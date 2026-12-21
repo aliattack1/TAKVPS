@@ -75,7 +75,7 @@ public class LogWatchWidget extends BaseWidget {
                 ? ctx.getString(R.string.widget_label_logwatch) : path;
         v.setTextViewText(R.id.log_host,
                 (s == null ? "" : s.label() + " · ") + title);
-        v.setTextColor(R.id.log_host, p.accent());
+        v.setTextColor(R.id.log_host, p.accentText());
         v.setOnClickPendingIntent(R.id.widget_root,
                 refreshPendingIntent(ctx, id, LogWatchWidget.class));
         v.setOnClickPendingIntent(R.id.widget_settings, settingsPendingIntent(ctx, id));

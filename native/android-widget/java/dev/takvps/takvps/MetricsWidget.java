@@ -73,7 +73,9 @@ public class MetricsWidget extends BaseWidget {
     }
 
     private static void bindErr(RemoteViews v, int valueId, int barId, Palette p) {
-        v.setTextViewText(valueId, "—");
+        // '!' prefix: color isn't the only failure signal (WCAG 1.4.1);
+        // the em-dash placeholder is otherwise identical to 'no data'.
+        v.setTextViewText(valueId, "! —");
         v.setTextColor(valueId, p.crit());
         v.setProgressBar(barId, 100, 0, false);
         tintBar(v, barId, p.crit(), p);

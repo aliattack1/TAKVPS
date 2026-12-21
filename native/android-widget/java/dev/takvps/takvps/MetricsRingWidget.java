@@ -51,7 +51,7 @@ public class MetricsRingWidget extends BaseWidget {
                     v.setTextColor(R.id.ring_cpu_value, p.text());
                     v.setTextViewText(R.id.ring_ram_value, Ui.pct(m.ram));
                     v.setTextColor(R.id.ring_ram_value, p.text());
-                    v.setTextViewText(R.id.ring_sub, "load " + m.fmtLoad()
+                    v.setTextViewText(R.id.ring_sub, ctx.getString(R.string.widget_label_load) + m.fmtLoad()
                             + " · up " + MetricsWidget.fmtUp(m.uptimeH)
                             + " · " + Ui.ago(ctx, System.currentTimeMillis()));
                     v.setTextColor(R.id.ring_sub, p.muted());

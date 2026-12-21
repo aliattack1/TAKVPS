@@ -135,4 +135,14 @@
     <string name="widget_config_last_error">Last connection error:</string>
     <string name="widget_err_no_secret_saved">No password/key saved for this server — save it in the app first.</string>
     <string name="widget_err_secret_not_exported">Saved credentials could not be decrypted for the widget (vault locked at export?). Open the app and connect once, then Re-export.</string>
+    <string name="widget_docker_na">docker not available</string>
+    <string name="widget_label_cpu">CPU </string>
+    <string name="widget_label_load">load </string>
+    <string name="widget_label_up">up </string>
+    <string name="widget_label_warn">warn </string>
+    <string name="widget_label_crit">crit </string>
+    <string name="widget_label_down">down </string>
+    <string name="widget_label_ram">RAM </string>
+    <string name="widget_label_swap">swap </string>
+    <string name="widget_label_disk">disk </string>
 </resources>

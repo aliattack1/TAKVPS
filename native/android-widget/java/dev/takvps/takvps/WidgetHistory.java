@@ -79,7 +79,9 @@ final class WidgetHistory {
         Canvas c = new Canvas(bmp);
         Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         line.setStyle(Paint.Style.STROKE);
-        line.setStrokeWidth(Math.max(2f, h / 30f));
+        // Tufte: thinner lines for small charts (data-ink). h/40 with a
+        // 1.5px floor keeps the stroke ~2-3% of chart height instead of 5%.
+        line.setStrokeWidth(Math.max(1.5f, h / 40f));
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -89,9 +91,16 @@ final class WidgetHistory {
         fill.setColor(trackColor);
         c.drawRect(0, h * 0.98f, w, h, fill);
 
+        // ram (second series) is DASHED in the same hue: luminance alone
+        // cannot separate two bright series on dark themes (accent vs any
+        // bright palette entry measured 1.0-1.8:1), so shape carries the
+        // distinction (Tufte; WCAG 1.4.1).
+        Paint dashed = new Paint(line);
+        dashed.setPathEffect(new android.graphics.DashPathEffect(
+                new float[]{8f, 5f}, 0f));
         drawSeries(c, cpu, w, h, lineColor, fillColor, true, line, fill);
         if (ramOrNull != null && ramOrNull.size() > 1) {
-            drawSeries(c, ramOrNull, w, h, secondColor, null, false, line, fill);
+            drawSeries(c, ramOrNull, w, h, secondColor, null, false, dashed, fill);
         }
         return bmp;
     }
@@ -127,5 +136,19 @@ final class WidgetHistory {
         }
         line.setColor(color);
         c.drawPath(stroke, line);
+        // endpoint marker on the LAST sample (current level) — the one
+        // datum a glance reads. Solid dot for the primary series; hollow
+        // ring for the dashed second series (redundant with the dash).
+        if (v.size() >= 2) {
+            float lastX = (v.size() - 1) * (w / (float) (v.size() - 1));
+            float lastY = h - (v.get(v.size() - 1) / 100f) * (h - 2f) - 1f;
+            Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+            boolean hollow = line.getPathEffect() != null;
+            dot.setStyle(hollow ? Paint.Style.STROKE : Paint.Style.FILL);
+            dot.setStrokeWidth(Math.max(1.5f, line.getStrokeWidth() * 0.75f));
+            dot.setColor(color);
+            float r = Math.max(2.5f, line.getStrokeWidth() * 1.6f);
+            c.drawCircle(lastX, lastY, r, dot);
+        }
     }
 }

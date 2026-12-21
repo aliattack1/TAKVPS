@@ -47,7 +47,7 @@ public class DockerWideWidget extends BaseWidget {
                     return;
                 }
                 if (!r.ok() || !r.out.contains("---")) {
-                    v.setTextViewText(R.id.dw_summary, "docker not available");
+                    v.setTextViewText(R.id.dw_summary, ctx.getString(R.string.widget_docker_na));
                     v.setTextColor(R.id.dw_summary, p.warn());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);

@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dark mode tokens (M3 dark: surface N6, container N12, onSurface N90,
+     onSurfaceVariant NV80). Night values verified ≥4.5:1 against the
+     darkest theme bg (#111827). -->
 <resources>
     <color name="widget_text_primary">#E5E7EB</color>
     <color name="widget_text_secondary">#9CA3AF</color>
+    <color name="widget_text_secondary_bright">#D1D5DB</color>
     <color name="widget_surface_track">#374151</color>
+    <color name="widget_container">#1F2937</color>
+    <color name="widget_ok">#4ADE80</color>
+    <color name="widget_accent">#86EFAC</color>
 </resources>

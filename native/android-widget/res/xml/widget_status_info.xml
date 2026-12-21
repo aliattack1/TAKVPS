@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Sizing per the official grid formula (developer.android.com/develop/ui/views/appwidgets/layouts):
+     minWidth=126dp = 73*2-16-4 (portrait cells); minHeight=47dp = 66*1-15-4 (landscape rows).
+     minResize* floors stop launchers offering sizes the layout can't render. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="120dp"
-    android:minHeight="60dp"
+    android:minWidth="126dp"
+    android:minHeight="47dp"
+    android:minResizeWidth="53dp"
+    android:minResizeHeight="47dp"
+    android:maxResizeWidth="199dp"
+    android:maxResizeHeight="113dp"
     android:targetCellWidth="2"
     android:targetCellHeight="1"
     android:updatePeriodMillis="1800000"
@@ -9,4 +16,6 @@
     android:configure="dev.takvps.takvps.WidgetConfigActivity"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
+    android:previewLayout="@layout/widget_status_preview"
+    android:previewImage="@drawable/widget_preview_4x1"
     android:description="@string/widget_desc_widget_status" />
