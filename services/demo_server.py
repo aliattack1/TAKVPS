@@ -130,7 +130,7 @@ def living_tail(n: int = 6, now=None) -> list[str]:
         "systemd[1]: Started Docker Application Container Engine.",
         "CRON[2401]: (root) CMD (/usr/bin/certbot renew --quiet)",
         "kernel: [UFW BLOCK] IN=eth0 SRC=45.148.10.9 DPT=23",
-        "nginx: 172.17.0.1 - - "GET /health HTTP/1.1" 200 15ms",
+        'nginx: 172.17.0.1 - - "GET /health HTTP/1.1" 200 15ms',
         "systemd[1]: takvps-backup.timer: Succeeded.",
         "unattended-upgrade[881]: All upgrades installed",
     ]
