@@ -94,6 +94,7 @@ MANIFEST_BLOCK = f"""\
 {RECEIVERS_XML}
         <service
             android:name="dev.takvps.takvps.FleetTileService"
+            android:exported="true"
             android:label="@string/widget_tile_label"
             android:icon="@android:drawable/ic_menu_manage"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
