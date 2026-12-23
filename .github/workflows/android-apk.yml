@@ -184,13 +184,34 @@ jobs:
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
           "${BUILD_TOOLS}apksigner" verify --print-certs "$APK"
 
+      - name: Stage APK for upload (single copy)
+        # flet's canonical copy is build/apk/takvps.apk; flutter's own output
+        # lives under build/flutter/build/app/outputs/{flutter-apk,apk/release}/.
+        # Uploading BOTH globs (as this step used to) ships the SAME APK
+        # twice — measured: 2 x 76.4 MB raw for a 76.4 MB APK, 152.8 MB in
+        # the artifact zip. Copy whichever exists into build/apk/ and upload
+        # only that; the artifact halves with zero information loss.
+        run: |
+          set -e
+          mkdir -p build/apk
+          if ! ls build/apk/*.apk >/dev/null 2>&1; then
+            if ls build/flutter/build/app/outputs/flutter-apk/*.apk >/dev/null 2>&1; then
+              cp build/flutter/build/app/outputs/flutter-apk/*.apk build/apk/
+            elif ls build/flutter/build/app/outputs/apk/release/*.apk >/dev/null 2>&1; then
+              cp build/flutter/build/app/outputs/apk/release/*.apk build/apk/
+            else
+              echo "ERROR: no APK found in any known output location"
+              find build -name '*.apk' || true
+              exit 1
+            fi
+          fi
+          ls -lh build/apk/
+
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: takvps-release-apk
-          path: |
-            build/flutter/build/app/outputs/apk/release/*.apk
-            build/apk/*.apk
+          path: build/apk/*.apk
           if-no-files-found: error
           retention-days: 30
 

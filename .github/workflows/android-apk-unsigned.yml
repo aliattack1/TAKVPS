@@ -146,13 +146,30 @@ jobs:
             }
           done
           echo "OK: all 7 widget receivers + config activity + resources present in APK"
+      - name: Stage APK for upload (single copy)
+        # Same rationale as android-apk.yml: the two-glob path shipped the
+        # same APK twice. Stage one canonical copy and upload only that.
+        run: |
+          set -e
+          mkdir -p build/apk
+          if ! ls build/apk/*.apk >/dev/null 2>&1; then
+            if ls build/flutter/build/app/outputs/flutter-apk/*.apk >/dev/null 2>&1; then
+              cp build/flutter/build/app/outputs/flutter-apk/*.apk build/apk/
+            elif ls build/flutter/build/app/outputs/apk/release/*.apk >/dev/null 2>&1; then
+              cp build/flutter/build/app/outputs/apk/release/*.apk build/apk/
+            else
+              echo "ERROR: no APK found in any known output location"
+              find build -name '*.apk' || true
+              exit 1
+            fi
+          fi
+          ls -lh build/apk/
+
       - name: Upload unsigned APK
         uses: actions/upload-artifact@v4
         with:
           name: takvps-unsigned-apk
-          path: |
-            build/flutter/build/app/outputs/apk/release/*.apk
-            build/apk/*.apk
+          path: build/apk/*.apk
           if-no-files-found: error
           retention-days: 30
 

@@ -81,3 +81,10 @@ node_modules/
 ct.zip
 jdk.tar.gz
 .github_pat
+
+# extracted Android cmdline-tools trees - never commit either.
+# d968a45 accidentally committed both (~2 x 148 MB of jars); because flet
+# packages the project root, they were bundled into every APK/web/windows
+# build and inflated the artifacts from ~85 MB to ~617 MB.
+android-sdk/
+ctt/
