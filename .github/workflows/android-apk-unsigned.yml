@@ -124,28 +124,46 @@ jobs:
           echo "APK: $APK"
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
           MANIFEST=$("${BUILD_TOOLS}aapt2" dump xmltree --file AndroidManifest.xml "$APK")
-          for CLS in MetricsWidget MetricsBarWidget DockerWidget \
-                     CommandsWidget GamesWidget FirewallWidget StatusWidget; do
+          for CLS in MetricsWidget MetricsBarWidget MetricsRingWidget \
+                     MetricsWideWidget DockerWidget DockerWideWidget \
+                     CommandsWidget GamesWidget FirewallWidget StatusWidget \
+                     FleetWidget HealthWidget UpdatesWidget CertsWidget \
+                     ProcessesWidget NetWidget ServicesWidget LogWatchWidget \
+                     ServerClockWidget; do
             echo "$MANIFEST" | grep -q "takvps.$CLS" || {
               echo "ERROR: $CLS receiver MISSING from APK manifest — that widget would not be registered on devices."
               echo "$MANIFEST" | grep -B1 -A5 "receiver" | head -60
               exit 1
             }
           done
+          # BaseWidget re-arms alarms on boot; without BOOT_COMPLETED in the
+          # filters widgets freeze after the first reboot.
+          NBOOT=$(echo "$MANIFEST" | grep -c "android.intent.action.BOOT_COMPLETED" || true)
+          [ "$NBOOT" -ge 19 ] || {
+            echo "ERROR: only $NBOOT/19 receivers declare BOOT_COMPLETED — widgets stop refreshing after reboot."
+            exit 1
+          }
           echo "$MANIFEST" | grep -q "WidgetConfigActivity" || {
             echo "ERROR: WidgetConfigActivity MISSING from APK manifest."
             exit 1
           }
           RES=$("${BUILD_TOOLS}aapt2" dump resources "$APK")
           for RESNAME in widget_metrics_info widget_metrics_bar_info \
-                         widget_docker_info widget_commands_info \
-                         widget_games_info widget_firewall_info widget_status_info; do
+                         widget_metrics_ring_info widget_metrics_wide_info \
+                         widget_docker_info widget_docker_wide_info \
+                         widget_commands_info widget_games_info \
+                         widget_firewall_info widget_status_info \
+                         widget_fleet_info widget_health_info \
+                         widget_updates_info widget_certs_info \
+                         widget_processes_info widget_net_info \
+                         widget_services_info widget_log_watch_info \
+                         widget_server_clock_info; do
             echo "$RES" | grep -q "xml/$RESNAME" || {
               echo "ERROR: xml/$RESNAME resource MISSING from APK resource table."
               exit 1
             }
           done
-          echo "OK: all 7 widget receivers + config activity + resources present in APK"
+          echo "OK: all 19 widget receivers (BOOT_COMPLETED-armed) + config activity + resources present in APK"
       - name: Stage APK for upload (single copy)
         # Same rationale as android-apk.yml: the two-glob path shipped the
         # same APK twice. Stage one canonical copy and upload only that.

@@ -45,6 +45,11 @@ def test_all_receivers_in_block():
     for cls in WIDGET_CLASSES:
         assert f"dev.takvps.takvps.{cls}" in paw.MANIFEST_BLOCK, cls
     assert paw.MANIFEST_BLOCK.count("APPWIDGET_UPDATE") == len(WIDGET_CLASSES)
+    # BaseWidget.onReceive re-arms every alarm on BOOT_COMPLETED; without
+    # the action in the filter that branch is dead code and widgets stop
+    # refreshing after the first reboot (alarms don't survive restarts).
+    assert paw.MANIFEST_BLOCK.count("android.intent.action.BOOT_COMPLETED") \
+        == len(WIDGET_CLASSES)
     assert "WidgetConfigActivity" in paw.MANIFEST_BLOCK
 
 
