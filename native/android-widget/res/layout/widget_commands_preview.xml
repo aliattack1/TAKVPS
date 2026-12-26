@@ -1,111 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4×2 commands — 48dp one-tap buttons, result footer. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+<!-- 4x2 commands — one-tap command toolbar + result footer.
+     v6 budget: 16dp compact padding + 14.6 header + 4 + 44 buttons + 4 +
+     3x13.4 mono result = 123.2dp (128 available, 113 minHeight floor shows
+     2 result lines — weighted, ellipsized). The old 2x2 grid of 48dp buttons
+     + 3-line result needed 174.8dp and pushed the result off the widget.
+     Buttons are one 4-up row at 44dp / 11sp single-line ellipsized. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/widget_bg"
-    android:padding="@dimen/widget_padding">
+    android:layout_height="match_parent">
 
-    <!-- header: hostname 12sp secondary + 24dp gear -->
     <LinearLayout
+        android:id="@+id/widget_root"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@drawable/widget_bg"
+        android:padding="@dimen/widget_padding_compact">
+
+        <!-- header: hostname 12sp secondary (gear overlays top|end) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingEnd="40dp">
+
+            <TextView
+                android:id="@+id/cmd_host"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="web-01"
+                android:textSize="12sp"
+                android:textColor="@color/widget_text_secondary"
+                android:letterSpacing="0.02"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <!-- one-tap command toolbar: 4-up, 44dp targets -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/cmd_btn1" android:text="restart"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="@color/widget_container"
+                android:backgroundTint="@color/widget_accent"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp" />
+            <Button
+                android:id="@+id/cmd_btn2" android:text="backup"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="@color/widget_container"
+                android:backgroundTint="@color/widget_accent"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp" />
+            <Button
+                android:id="@+id/cmd_btn3" android:text="update"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="@color/widget_container"
+                android:backgroundTint="@color/widget_accent"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp" />
+            <Button
+                android:id="@+id/cmd_btn4" android:text="reboot"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="@color/widget_container"
+                android:backgroundTint="@color/widget_accent"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/cmd_host"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:id="@+id/cmd_result" android:text="[ok] nginx restarted (0.4s)"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:text="web-01"
-            android:textSize="12sp"
+            android:layout_marginTop="4dp"
+            android:textSize="11sp"
             android:textColor="@color/widget_text_secondary"
-            android:letterSpacing="0.02"
-            android:maxLines="1"
+            android:fontFamily="monospace"
+            android:maxLines="3"
             android:ellipsize="end" />
-
-        <ImageView
-            android:id="@+id/widget_settings"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="@dimen/widget_gap"
-            android:alpha="0.55"
-            android:src="@android:drawable/ic_menu_preferences"
-            android:contentDescription="@string/widget_settings_desc"  android:scaleType="center" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/widget_gap"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/cmd_btn1"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@color/widget_container"
-            android:backgroundTint="@color/widget_accent"
-            android:maxLines="2" />
-
-        <Button
-            android:id="@+id/cmd_btn2"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:layout_marginStart="@dimen/widget_gap"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@color/widget_container"
-            android:backgroundTint="@color/widget_accent"
-            android:maxLines="2" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/widget_gap"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/cmd_btn3"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@color/widget_container"
-            android:backgroundTint="@color/widget_accent"
-            android:maxLines="2" />
-
-        <Button
-            android:id="@+id/cmd_btn4"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:layout_marginStart="@dimen/widget_gap"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@color/widget_container"
-            android:backgroundTint="@color/widget_accent"
-            android:maxLines="2" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/cmd_result"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="@dimen/widget_gap"
-        android:textSize="11sp"
-        android:textColor="@color/widget_text_secondary"
-        android:fontFamily="monospace"
-        android:maxLines="3"
-        android:ellipsize="end" />
-</LinearLayout>
+    <ImageView
+        android:id="@+id/widget_settings"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.55"
+        android:src="@android:drawable/ic_menu_preferences"
+        android:contentDescription="@string/widget_settings_desc"
+        android:scaleType="center" />
+</FrameLayout>

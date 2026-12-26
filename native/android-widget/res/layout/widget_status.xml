@@ -1,77 +1,84 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2×1 status pill — dot + name / Online 20sp + detail 11sp. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+<!-- 2x1 status pill — dot + host/State on ONE line + detail under.
+     v6 budget (62dp): 16dp padding + max(13.4 host, 24.4 state) + 2 + 13.4
+     = 56.2dp. The old 3 stacked lines needed 53.6dp of content in a 38dp box. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:background="@drawable/widget_bg"
-    android:padding="@dimen/widget_padding">
+    android:layout_height="match_parent">
 
-    <FrameLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content">
+    <LinearLayout
+        android:id="@+id/widget_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/widget_bg"
+        android:padding="@dimen/widget_padding_compact"
+        android:paddingEnd="40dp">
 
         <ImageView
             android:id="@+id/status_dot"
             android:layout_width="@dimen/widget_dot"
             android:layout_height="@dimen/widget_dot"
-            android:layout_gravity="center_vertical"
+            android:layout_marginEnd="@dimen/widget_gap"
             android:src="@drawable/widget_dot"
             android:contentDescription="@string/widget_up" />
-    </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="@dimen/widget_gap"
-        android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/status_host"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/widget_title"
+                    android:textSize="11sp"
+                    android:textColor="@color/widget_text_secondary"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/status_state"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/widget_ok"
+                    android:maxLines="1" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/status_host"
-                android:layout_width="0dp"
+                android:id="@+id/status_detail"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/widget_title"
+                android:layout_marginTop="2dp"
+                
                 android:textSize="11sp"
                 android:textColor="@color/widget_text_secondary"
                 android:maxLines="1"
                 android:ellipsize="end" />
-
-            <ImageView
-                android:id="@+id/widget_settings"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_marginStart="@dimen/widget_gap_tight"
-                android:alpha="0.55"
-                android:src="@android:drawable/ic_menu_preferences"
-                android:contentDescription="@string/widget_settings_desc"  android:scaleType="center" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/status_state"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="@color/widget_ok"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/status_detail"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="11sp"
-            android:textColor="@color/widget_text_secondary"
-            android:maxLines="1"
-            android:ellipsize="end" />
     </LinearLayout>
-</LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_settings"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.55"
+        android:src="@android:drawable/ic_menu_preferences"
+        android:contentDescription="@string/widget_settings_desc"
+        android:scaleType="center" />
+</FrameLayout>

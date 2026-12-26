@@ -33,7 +33,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           # pytest is already in requirements.txt; ensure it's there.
-          pip install pytest
+          # Pillow: the widget UI audit test renders the home-screen
+          # widget layouts to check budgets/contrast/parity (v6 guard).
+          pip install pytest Pillow
 
       - name: Syntax-check every Python file
         run: |

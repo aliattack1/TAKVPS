@@ -60,9 +60,13 @@ public class GamesWidget extends BaseWidget {
                 }
                 Ssh.Result r = Ssh.exec(s, cmd.toString(), 15000);
                 if (r.failed()) {
-                    v.setTextViewText(R.id.games_summary,
-                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
+                    // v6: hero = glyph, list carries the message (28sp/22sp
+                    // single-line heroes ellipsized it into noise).
+                    v.setTextViewText(R.id.games_summary, "!");
                     v.setTextColor(R.id.games_summary, Palette.of(ctx, id).crit());
+                    v.setTextViewText(R.id.games_list,
+                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
+                    v.setTextColor(R.id.games_list, Palette.of(ctx, id).crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;

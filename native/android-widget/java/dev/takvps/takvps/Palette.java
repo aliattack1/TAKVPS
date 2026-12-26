@@ -80,7 +80,8 @@ final class Palette {
     int muted() {
         switch (theme) {
             case 1: return Color.parseColor("#6B7280");
-            case 2: return Color.parseColor("#6B7280");
+            // amoled used #6B7280 (4.34:1 on pure black — under WCAG 1.4.3's
+            // 4.5:1 for the 11-12sp meta text); #9CA3AF clears ~7:1 like dark.
             default: return Color.parseColor("#9CA3AF");
         }
     }
@@ -118,6 +119,17 @@ final class Palette {
     int accent()      { return ACCENTS[accent][0]; }
     int accentStrong(){ return ACCENTS[accent][1]; }
     int accentSoft()  { return ACCENTS[accent][2]; }
+
+    /** Accent for MEANINGFUL graphics (sparklines, data lines) — WCAG 1.4.11
+     *  non-text contrast 3:1. The vivid tone-80 accents are 1.35-2.6:1 on the
+     *  light surface (near-invisible lines), so light themes use the deep
+     *  tone-40 pair; dark themes keep the strong tone-60 for line weight. */
+    int accentLine() {
+        switch (theme) {
+            case 1: return ACCENTS[accent][3];   // deep
+            default: return ACCENTS[accent][1];  // strong
+        }
+    }
 
     /** WCAG-safe accent for TEXT/ICON tinting: deep tone-40 on light
      *  themes (≥4.5:1 on the light surface), vivid tone-80 on dark. */

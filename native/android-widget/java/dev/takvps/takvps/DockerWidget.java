@@ -53,9 +53,14 @@ public class DockerWidget extends BaseWidget {
                 }
                 Ssh.Result r = Ssh.exec(s, PS_CMD, 15000);
                 if (r.failed()) {
-                    v.setTextViewText(R.id.docker_summary,
-                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
+                    // v6: hero stays one glyph ("!") — a credentialHint +
+                    // error line at 28sp single-line ellipsized into noise;
+                    // the 12sp list (empty on this path) carries the message.
+                    v.setTextViewText(R.id.docker_summary, "!");
                     v.setTextColor(R.id.docker_summary, p.crit());
+                    v.setTextViewText(R.id.docker_list,
+                            s.credentialHint(ctx) + Ui.firstLine(r.transportErr));
+                    v.setTextColor(R.id.docker_list, p.crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;
@@ -66,8 +71,10 @@ public class DockerWidget extends BaseWidget {
                     if (why.isEmpty()) {
                         why = "docker command failed (exit " + r.exit + ") — docker installed?";
                     }
-                    v.setTextViewText(R.id.docker_summary, why);
+                    v.setTextViewText(R.id.docker_summary, "?");
                     v.setTextColor(R.id.docker_summary, p.warn());
+                    v.setTextViewText(R.id.docker_list, why);
+                    v.setTextColor(R.id.docker_list, p.warn());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;

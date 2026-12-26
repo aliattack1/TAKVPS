@@ -93,7 +93,7 @@
     <string name="widget_svc_running">system running</string>
     <string name="widget_svc_state">system %1$s</string>
     <string name="widget_svc_none_failed">No failed units 🎉</string>
-    <string name="widget_svc_restart_hint">Tap a unit twice to restart it</string>
+    <string name="widget_svc_restart_hint">Tap twice to restart</string>
     <string name="widget_svc_confirm">Tap again to restart %1$s</string>
     <string name="widget_svc_restarted">restarted %1$s</string>
     <string name="widget_svc_restart_failed">restart %1$s failed</string>

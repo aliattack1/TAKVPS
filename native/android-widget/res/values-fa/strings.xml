@@ -90,7 +90,7 @@
     <string name="widget_svc_running">سیستم در حال اجرا</string>
     <string name="widget_svc_state">وضعیت سیستم: %1$s</string>
     <string name="widget_svc_none_failed">سرویس خرابی نیست 🎉</string>
-    <string name="widget_svc_restart_hint">برای ری‌استارت، سرویس را دوبار لمس کنید</string>
+    <string name="widget_svc_restart_hint">برای ری‌استارت دوبار لمس کنید</string>
     <string name="widget_svc_confirm">برای ری‌استارت %1$s دوباره لمس کنید</string>
     <string name="widget_svc_restarted">%1$s ری‌استارت شد</string>
     <string name="widget_svc_restart_failed">ری‌استارت %1$s ناموفق بود</string>

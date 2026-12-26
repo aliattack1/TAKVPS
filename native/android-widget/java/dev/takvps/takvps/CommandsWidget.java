@@ -67,10 +67,11 @@ public class CommandsWidget extends BaseWidget {
 
         // Up to 4 buttons (layout has 4 slots).
         int[] btnIds = {R.id.cmd_btn1, R.id.cmd_btn2, R.id.cmd_btn3, R.id.cmd_btn4};
-        Palette _p = Palette.of(ctx, id);
-        for (int b : btnIds) {
-            v.setTextColor(b, _p.accentText());
-        }
+        // v6: no runtime setTextColor on the buttons — the old accentText()
+        // over the static accent backgroundTint produced vivid-on-vivid
+        // (light launcher) or light-on-light (dark launcher) unreadable text.
+        // The layout's @color tokens (accent bg + container text) carry
+        // day/night pairs that re-resolve on config change and pass 4.5:1.
         int[] btnRow2 = {R.id.cmd_btn3, R.id.cmd_btn4};
         int n = Math.min(4, picked.size());
         for (int i = 0; i < btnIds.length; i++) {

@@ -40,9 +40,14 @@ public class MetricsBarWidget extends BaseWidget {
                         v.setTextColor(R.id.bar_values, Palette.of(ctx, id).crit());
                     } else {
                         Ui.stamp(ctx, id);
+                        // v6: compact single line — the old "CPU 23%   RAM 41%
+                        //   SWAP 12%   DISK 94%" (triple-space separated) ran
+                        // past the 4x1 box and ellipsized DISK away. SWAP is
+                        // dropped here (least critical of the four; the full
+                        // metrics widget shows it).
                         v.setTextViewText(R.id.bar_values,
-                                ctx.getString(R.string.widget_label_cpu) + Ui.pct(m.cpu) + "   RAM " + Ui.pct(m.ram)
-                                        + "   SWAP " + Ui.pct(m.swap) + "   DISK " + Ui.pct(m.disk));
+                                ctx.getString(R.string.widget_label_cpu) + Ui.pct(m.cpu) + " · RAM " + Ui.pct(m.ram)
+                                        + " · DISK " + Ui.pct(m.disk));
                         v.setTextColor(R.id.bar_values, Palette.of(ctx, id).text());
                     }
                 }

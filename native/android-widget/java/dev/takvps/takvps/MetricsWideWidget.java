@@ -64,11 +64,13 @@ public class MetricsWideWidget extends BaseWidget {
                     v.setImageViewBitmap(R.id.mw_spark, WidgetHistory.sparkline(
                             WidgetHistory.read(ctx, id, "cpu"),
                             WidgetHistory.read(ctx, id, "ram"),
-                            // cpu=accent, ram=accentSoft (same hue family,
+                            // cpu=accentLine, ram=accentSoft (same hue family,
                             // lighter): series must not borrow the semantic
                             // warn/crit colors (Tufte: multifunctioning
-                            // elements become puzzles).
-                            w, h, p.accent(), p.accentSoft(), p.accentSoft(), p.track()));
+                            // elements become puzzles). accentLine: the vivid
+                            // tone-80 accents are 1.35-2.6:1 on light surfaces
+                            // (WCAG 1.4.11 needs 3:1 for data lines).
+                            w, h, p.accentLine(), p.accentSoft(), p.accentSoft(), p.track()));
                     v.setTextViewText(R.id.mw_sub, ctx.getString(R.string.widget_label_load) + m.fmtLoad()
                             + " · up " + MetricsWidget.fmtUp(m.uptimeH)
                             + " · " + Ui.ago(ctx, System.currentTimeMillis()));

@@ -39,9 +39,13 @@ public class DockerWideWidget extends BaseWidget {
                 Ssh.Result r = Ssh.exec(s, DockerWidget.psCmd(), 15000);
                 Palette p = Palette.of(ctx, id);
                 if (r.failed()) {
-                    v.setTextViewText(R.id.dw_summary,
-                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
+                    // v6: hero = glyph, the 12sp list carries the full error
+                    // (the old 28sp-single-line version ellipsized into noise).
+                    v.setTextViewText(R.id.dw_summary, "!");
                     v.setTextColor(R.id.dw_summary, p.crit());
+                    v.setTextViewText(R.id.dw_list,
+                            s.credentialHint(ctx) + Ui.errText(ctx, r.transportErr));
+                    v.setTextColor(R.id.dw_list, p.crit());
                     mgr.updateAppWidget(id, v);
                     schedule(ctx, id);
                     return;

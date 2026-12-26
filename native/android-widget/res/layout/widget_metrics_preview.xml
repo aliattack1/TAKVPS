@@ -1,51 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4×2 metrics — 2×2 grid of value+bar cells. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+<!-- 4x2 metrics — 2x2 grid of value+bar cells.
+     v6 budget: 24pd padding + 14.6 header + 4 + 2x(13.4+22+1+4)=80.8 = 123.4dp
+     (128 available). Gear is a 48dp top|end overlay — a wrap-height header
+     holding a 48dp ImageView used to eat 33dp. The sub/error line moved into
+     the header so the grid keeps 18sp values. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/widget_bg"
-    android:padding="@dimen/widget_padding">
+    android:layout_height="match_parent">
 
-    <!-- header: hostname 12sp secondary + 24dp gear -->
     <LinearLayout
+        android:id="@+id/widget_root"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@drawable/widget_bg"
+        android:padding="@dimen/widget_padding_compact">
 
-        <TextView
-            android:id="@+id/metric_host"
-            android:layout_width="0dp"
+        <!-- header: hostname + meta/error on ONE line -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingEnd="40dp">
+
+            <TextView
+                android:id="@+id/metric_host"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="web-01"
+                android:textSize="12sp"
+                android:textColor="@color/widget_text_secondary"
+                android:letterSpacing="0.02"
+                android:maxLines="1"
+                android:ellipsize="end" />
+            <TextView
+                android:id="@+id/metric_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="0.42 · up 9d"
+                android:textSize="11sp"
+                android:textColor="@color/widget_text_secondary"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+
+        <GridLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:text="web-01"
-            android:textSize="12sp"
-            android:textColor="@color/widget_text_secondary"
-            android:letterSpacing="0.02"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <ImageView
-            android:id="@+id/widget_settings"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="@dimen/widget_gap"
-            android:alpha="0.55"
-            android:src="@android:drawable/ic_menu_preferences"
-            android:contentDescription="@string/widget_settings_desc"  android:scaleType="center" />
-    </LinearLayout>
-
-    <GridLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="@dimen/widget_gap"
-        android:columnCount="2"
-        android:rowCount="2"
-        android:useDefaultMargins="false"
-        android:alignmentMode="alignBounds">
+            android:layout_marginTop="4dp"
+            android:columnCount="2"
+            android:rowCount="2"
+            android:useDefaultMargins="false"
+            android:alignmentMode="alignBounds">
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -61,15 +71,17 @@
                 android:id="@+id/metric_cpu_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="22sp"
+                android:textSize="17sp"
                 android:textStyle="bold"
-                android:textColor="@color/widget_text_primary"  android:maxLines="1" android:ellipsize="end" android:text="23%" />
+                android:textColor="@color/widget_text_primary"
+                android:maxLines="1"
+                android:ellipsize="end" />
             <ProgressBar
                 android:id="@+id/metric_cpu_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:progressTint="@color/widget_ok"
                 android:progressBackgroundTint="@color/widget_surface_track"
                 android:max="100"
@@ -90,15 +102,17 @@
                 android:id="@+id/metric_ram_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="22sp"
+                android:textSize="17sp"
                 android:textStyle="bold"
-                android:textColor="@color/widget_text_primary"  android:maxLines="1" android:ellipsize="end" android:text="41%" />
+                android:textColor="@color/widget_text_primary"
+                android:maxLines="1"
+                android:ellipsize="end" />
             <ProgressBar
                 android:id="@+id/metric_ram_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:progressTint="@color/widget_ok"
                 android:progressBackgroundTint="@color/widget_surface_track"
                 android:max="100"
@@ -119,15 +133,17 @@
                 android:id="@+id/metric_swap_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="22sp"
+                android:textSize="17sp"
                 android:textStyle="bold"
-                android:textColor="@color/widget_text_primary"  android:maxLines="1" android:ellipsize="end" android:text="4%" />
+                android:textColor="@color/widget_text_primary"
+                android:maxLines="1"
+                android:ellipsize="end" />
             <ProgressBar
                 android:id="@+id/metric_swap_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:progressTint="@color/widget_ok"
                 android:progressBackgroundTint="@color/widget_surface_track"
                 android:max="100"
@@ -148,30 +164,32 @@
                 android:id="@+id/metric_disk_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="22sp"
+                android:textSize="17sp"
                 android:textStyle="bold"
-                android:textColor="@color/widget_text_primary"  android:maxLines="1" android:ellipsize="end" android:text="67%" />
+                android:textColor="@color/widget_text_primary"
+                android:maxLines="1"
+                android:ellipsize="end" />
             <ProgressBar
                 android:id="@+id/metric_disk_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:progressTint="@color/widget_ok"
                 android:progressBackgroundTint="@color/widget_surface_track"
                 android:max="100"
                 android:progress="0" />
         </LinearLayout>
-    </GridLayout>
+        </GridLayout>
+    </LinearLayout>
 
-    <!-- footer: meta line, 11sp secondary -->
-    <TextView
-        android:id="@+id/metric_sub"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/widget_gap_tight"
-        android:textSize="11sp"
-        android:textColor="@color/widget_text_secondary"
-        android:maxLines="1"
-        android:ellipsize="end"  android:text="load 0.42 · 4 cores · 2.3 GB free" />
-</LinearLayout>
+    <ImageView
+        android:id="@+id/widget_settings"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.55"
+        android:src="@android:drawable/ic_menu_preferences"
+        android:contentDescription="@string/widget_settings_desc"
+        android:scaleType="center" />
+</FrameLayout>
